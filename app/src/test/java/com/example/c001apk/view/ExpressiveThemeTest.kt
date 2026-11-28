@@ -69,6 +69,28 @@ class ExpressiveThemeTest {
         }
     }
 
+    @Test fun followButtonsHaveRoomForTheirTextAtNormalAndLargeFont() {
+        val app = RuntimeEnvironment.getApplication()
+        for (scale in listOf(1f, 1.3f)) {
+            val configuration = Configuration(app.resources.configuration).apply { fontScale = scale }
+            val c = ContextThemeWrapper(app.createConfigurationContext(configuration), R.style.Theme_C001apk)
+            val inflater = android.view.LayoutInflater.from(c)
+            for ((layout, id) in listOf(R.layout.item_topic_header to R.id.followBtn,
+                R.layout.item_home_generic_card_user_row to R.id.followBtn, R.layout.item_account to R.id.deleteButton)) {
+                val root = inflater.inflate(layout, null, false)
+                val button = root.findViewById<MaterialButton>(id)
+                button.visibility = android.view.View.VISIBLE
+                for (label in listOf("关注", "已关注")) {
+                    button.text = label
+                    root.measure(android.view.View.MeasureSpec.makeMeasureSpec((360 * c.resources.displayMetrics.density).toInt(), android.view.View.MeasureSpec.EXACTLY),
+                        android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+                    root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                    assertTrue("$layout at font $scale clips $label", button.height - button.compoundPaddingTop - button.compoundPaddingBottom >= button.layout.height)
+                }
+            }
+        }
+    }
+
     @Test fun blackOverlayChangesColorsWithoutLosingExpressiveShapeDefaults() {
         val c = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_C001apk)
         c.theme.applyStyle(R.style.ThemeOverlay_Black, true)
