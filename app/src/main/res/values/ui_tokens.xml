@@ -14,6 +14,17 @@
     <style name="TextAppearance.C001apk.Body" parent="TextAppearance.Material3.BodyLarge" />
     <style name="TextAppearance.C001apk.Supporting" parent="TextAppearance.Material3.BodyMedium" />
     <style name="TextAppearance.C001apk.Label" parent="TextAppearance.Material3.LabelLarge" />
+    <!-- Follow bindings intentionally accept TextView; button-only container attrs are unresolved there. -->
+    <style name="Widget.C001apk.ActionLabel" parent="">
+        <item name="android:textAppearance">@style/TextAppearance.C001apk.Label</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+    </style>
     <style name="Widget.C001apk.Card" parent="Widget.Material3.CardView.Filled">
         <item name="cardCornerRadius">@dimen/ui_corner_large</item>
         <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
