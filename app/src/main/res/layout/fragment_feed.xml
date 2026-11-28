@@ -232,6 +232,104 @@
                 android:clipChildren="false">
 
                 <androidx.constraintlayout.widget.ConstraintLayout
+                    android:id="@+id/titleProfileAnchor"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="invisible">
+
+                    <com.google.android.material.imageview.ShapeableImageView
+                        android:id="@+id/anchorAvatar"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:background="@color/cover"
+                        android:foreground="@drawable/selector_bg_avatar"
+                        android:onClick="@{(view) -> listener.onViewUser(view, username)}"
+                        app:layout_constraintBottom_toBottomOf="@id/anchorDate"
+                        app:layout_constraintDimensionRatio="1"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:setImage="@{avatarUrl}"
+                        app:shapeAppearance="@style/circleImageStyle" />
+
+                    <!-- 认证角标：压在头像右下角，没认证时 GONE -->
+                    <ImageView
+                        android:id="@+id/anchorVerifyBadge"
+                        android:layout_width="13dp"
+                        android:layout_height="13dp"
+                        android:background="@drawable/bg_verify_badge"
+                        android:contentDescription="@null"
+                        android:padding="2dp"
+                        android:src="@drawable/ic_verify_check"
+                        android:visibility="gone"
+                        app:layout_constraintBottom_toBottomOf="@id/anchorAvatar"
+                        app:layout_constraintEnd_toEndOf="@id/anchorAvatar"
+                        app:verifyIcon="@{authorVerifyIcon}"
+                        app:verifyStatus="@{authorVerifyStatus}"
+                        app:verifyUid="@{authorUid}" />
+
+                    <TextView
+                        android:id="@+id/anchorName"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@{username}"
+                        android:textSize="15sp"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toEndOf="@id/anchorAvatar"
+                        app:layout_constraintTop_toTopOf="parent"
+                        tools:text="name" />
+
+                    <TextView
+                        android:id="@+id/anchorDate"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:maxLines="1"
+                        android:text="@{String.valueOf(DateUtils.fromToday(dateline))}"
+                        android:textColor="@android:color/darker_gray"
+                        android:textSize="13sp"
+                        app:layout_constraintStart_toEndOf="@id/anchorAvatar"
+                        app:layout_constraintTop_toBottomOf="@id/anchorName"
+                        tools:text="date" />
+
+                    <TextView
+                        android:id="@+id/anchorDevice"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@android:color/darker_gray"
+                        android:textSize="13sp"
+                        android:visibility="@{deviceTitle == null || deviceTitle.isEmpty ? View.INVISIBLE : View.VISIBLE}"
+                        app:customText="@{deviceTitle}"
+                        app:icon="@{@drawable/ic_device}"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toEndOf="@id/anchorDate"
+                        app:layout_constraintTop_toBottomOf="@id/anchorName"
+                        tools:text="device" />
+
+                </androidx.constraintlayout.widget.ConstraintLayout>
+
+            </com.google.android.material.appbar.MaterialToolbar>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1px"
+                android:background="?attr/colorSurfaceVariant" />
+
+        </com.google.android.material.appbar.AppBarLayout>
+
+        <!-- The author moves in the root overlay, not through AppBar's inset/outline clips. -->
+        <com.example.c001apk.view.FeedAuthorOverlay
+            android:id="@+id/authorOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:id="@+id/titleProfile"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -312,15 +410,7 @@
                         tools:text="device" />
 
                 </androidx.constraintlayout.widget.ConstraintLayout>
-
-            </com.google.android.material.appbar.MaterialToolbar>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1px"
-                android:background="?attr/colorSurfaceVariant" />
-
-        </com.google.android.material.appbar.AppBarLayout>
+        </com.example.c001apk.view.FeedAuthorOverlay>
 
         <!-- 作者行要能整块滑到顶栏下边去，所以顶栏那一支设了 clipChildren=false，
              标题滑出顶栏的那一截就没人裁了 —— 用这块跟"顶栏上方空白"等高的底片把它压住。

@@ -350,14 +350,19 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
 
     @SuppressLint("SetTextI18n")
     private fun initView(height: Int) {
-        // 作者行滑进顶栏之前有半截还在顶栏下边（顶栏不裁子 View），那半截必须画在列表之上，
-        // 否则会被列表整个盖掉。XML 里已经把 appBar 挪到 contentLayout 后面，这里再按 z 钉一道：
-        // 只要有一个子 View 的 z 不为 0，ViewGroup 就改成按 z 排序绘制，顺序怎么变都不会被打回原样
-        // （bringChildToFront 是改顺序，容易被后续 addView 顶回去）
+        // Only the root overlay spans both endpoints. AppBar's inset/outline clip still
+        // clips descendants even when clipChildren=false; never fly a Toolbar child through it.
+        titleSwitchStartX = null
+        titleSwitchStartY = null
+        titleSwitchDistanceCache = null
+        titleSwitchProgress = 0f
+        restoreContentAuthorRow()
         ViewCompat.setTranslationZ(binding.appBar, 1f)
-        // 顶栏不裁子 View 之后，标题滑出顶栏的那一截得靠 topMask 压住，所以它要压在 appBar 之上。
-        // 它多高（= 顶栏上方那段空白）要等排布完才知道，在 applyTitleSwitch 里按帧对
-        ViewCompat.setTranslationZ(binding.topMask, 2f)
+        ViewCompat.setTranslationZ(binding.topMask, 3f)
+        ViewCompat.setTranslationZ(binding.authorOverlay, 2f)
+        binding.authorOverlay.follow(binding.titleProfileAnchor, binding.titleProfile) {
+            applyTitleSwitch(titleSwitchProgress)
+        }
         feedDataAdapter = FeedDataAdapter(
             ItemClickListener(),
             viewModel.feedDataList,
@@ -438,9 +443,7 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
 
     private fun initToolBar() {
         binding.toolBar.apply {
-            // 导航键是 setNavigationIcon 运行时 addSystemView 挂上去的，默认画在 titleProfile 之上；
-            // 作者行滑进来的半路正好从返回键那一带过，不把它提到最前就会被键压着
-            bringChildToFront(binding.titleProfile)
+            // The flying row lives in authorOverlay; the invisible anchor reserves its final slot.
             title = viewModel.feedTypeName
             setNavigationIcon(R.drawable.ic_back)
             setNavigationOnClickListener {
@@ -1152,9 +1155,12 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
      * 的屏幕位置，所以观感是这一块被手指拖着斜着滑上去，而不是从顶栏下边冒出来。初末两个位置
      * 一次量好固定住，两轴位移按同一个进度线性收敛 => 沿两点之间的直线平移。
      */
+    private var titleSwitchProgress = 0f
+
     private fun applyTitleSwitch(progress: Float) {
         // 回顶那一下最后可能停在 1px，收成 0，免得标题差一丝、作者行露一丝
         val p = if (progress <= 0.001f) 0f else progress.coerceIn(0f, 1f)
+        titleSwitchProgress = p
         val row = binding.titleProfile
         // 起点就是内容里那一行本身的屏幕位置，量一次固定住（item1 一滑出屏幕就量不到了，
         // 每帧现量会在半路跳回兜底值，起点也就跟着往上跳）
@@ -1167,16 +1173,8 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
         // 全程不打透明度：滑进来多少就完整露出多少，不做淡入
         row.alpha = 1f
         // INVISIBLE 而不是 GONE：没滑到位之前也不该能点到头像
-        if (p > 0f) {
-            if (row.visibility != View.VISIBLE) {
-                row.visibility = View.VISIBLE
-                // 导航键、标题都是运行时 addSystemView 追加到子 View 末尾的，会盖在作者行上；
-                // 每次都等它们挂完再提到最前，保证滑上来的这块不被压住
-                binding.toolBar.bringChildToFront(row)
-            }
-        } else {
-            row.visibility = View.INVISIBLE
-        }
+        val ready = titleSwitchStartX != null && titleSwitchStartY != null
+        row.visibility = if (p > 0f && (ready || p == 1f)) View.VISIBLE else View.INVISIBLE
         toolbarTitleView?.let {
             // 纯位移滑出顶栏（移出自身在顶栏里的整段高度才会被裁掉），标题也不淡
             it.translationY = -p * (it.top + it.height)
@@ -1191,7 +1189,7 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
         }
         // 一开滑就必须只剩一块：两块同屏（列表里那行随列表竖直往上滚 + 顶栏那行斜着进来）
         // 是最刺眼的观感，比"起跳点差一点"糟糕得多，所以不再拿起点量没量到当开关
-        setContentAuthorRowHidden(p > 0f)
+        setContentAuthorRowHidden(p > 0f && ready)
     }
 
     // 内容里那一行作者信息（item1 的）：作者行飞上去的这段，得把列表里这一行藏掉，
@@ -1279,11 +1277,12 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
             ?.findViewByPosition(1)
             ?.findViewById<View>(R.id.avatar)
             ?: return
+        val anchor = binding.titleProfileAnchor
+        if (anchor.width <= 0 || anchor.height <= 0) return
         val rowLoc = IntArray(2)
-        row.getLocationOnScreen(rowLoc)
-        // getLocationOnScreen 带上了当前的 translation，量静态位置要把它扣掉
-        val endLeft = rowLoc[0] - row.translationX
-        val endTop = rowLoc[1] - row.translationY
+        anchor.getLocationOnScreen(rowLoc)
+        val endLeft = rowLoc[0].toFloat()
+        val endTop = rowLoc[1].toFloat()
         val startLoc = IntArray(2)
         startAvatar.getLocationOnScreen(startLoc)
         val dx = startLoc[0] - endLeft
