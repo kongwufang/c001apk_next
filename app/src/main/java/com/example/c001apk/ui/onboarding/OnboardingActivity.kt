@@ -130,7 +130,6 @@ class OnboardingActivity : AppCompatActivity() {
 
         primary = MaterialButton(this).apply {
             text = "快速开始"
-            setTextAppearance(R.style.TextAppearance_C001apk_Label)
             setOnClickListener { onPrimary() }
         }
         root.addView(

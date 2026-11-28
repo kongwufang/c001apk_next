@@ -103,7 +103,8 @@ class ProductSortHeaderAdapter(
                 ).apply {
                     id = View.generateViewId()
                     text = label
-                    setTextAppearance(com.example.c001apk.R.style.TextAppearance_C001apk_Label)
+                    // Keep Expressive's stateful label colors: a generic TextAppearance
+                    // replaces the checked foreground and can make selected text disappear.
                     isAllCaps = false
                     minWidth = 0
                     minimumWidth = 0

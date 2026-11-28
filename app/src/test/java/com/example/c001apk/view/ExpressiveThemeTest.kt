@@ -48,6 +48,17 @@ class ExpressiveThemeTest {
         }
     }
 
+    @Test fun searchSegmentsRetainStatefulExpressiveLabelColors() {
+        val c = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_C001apk)
+        val binding = com.example.c001apk.databinding.ItemProductSortHeaderBinding.inflate(
+            android.view.LayoutInflater.from(c))
+        com.example.c001apk.adapter.ProductSortHeaderAdapter.bindButtons(binding, "default") {}
+        assertEquals(5, binding.sortGroup.childCount)
+        val selected = binding.sortGroup.getChildAt(0) as MaterialButton
+        assertTrue(selected.isChecked)
+        assertTrue("Keep checked/un-checked label colors", selected.textColors.isStateful)
+    }
+
     @Test fun followRowsInflateWithTextViewSafeActionStyles() {
         com.example.c001apk.MyApplication.context = RuntimeEnvironment.getApplication()
         val c = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_C001apk)
