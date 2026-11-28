@@ -49,6 +49,7 @@ class ExpressiveThemeTest {
     }
 
     @Test fun followRowsInflateWithTextViewSafeActionStyles() {
+        com.example.c001apk.MyApplication.context = RuntimeEnvironment.getApplication()
         val c = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_C001apk)
         val inflater = android.view.LayoutInflater.from(c)
         for (layout in listOf(R.layout.item_feed_content, R.layout.item_feed_article_header,
