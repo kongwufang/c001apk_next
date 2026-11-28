@@ -61,7 +61,7 @@
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="5dp"
                 app:cardBackgroundColor="@color/home_card_background_color"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="@dimen/ui_corner_large"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -84,28 +84,27 @@
 
                     <TextView
                         android:id="@+id/appName"
+                android:textAppearance="@style/TextAppearance.C001apk.Title"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:textColor="?attr/colorOnSurface" />
 
                     <TextView
                         android:id="@+id/appVersion"
+                android:textAppearance="@style/TextAppearance.C001apk.Supporting"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="14sp" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <TextView
                         android:id="@+id/appBuildTime"
+                android:textAppearance="@style/TextAppearance.C001apk.Supporting"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="14sp" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                 </LinearLayout>
 
@@ -130,7 +129,7 @@
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="5dp"
                 app:cardBackgroundColor="@color/home_card_background_color"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="@dimen/ui_corner_large"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -300,7 +299,7 @@
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="5dp"
                 app:cardBackgroundColor="@color/home_card_background_color"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="@dimen/ui_corner_large"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -341,7 +340,7 @@
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="5dp"
                 app:cardBackgroundColor="@color/home_card_background_color"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="@dimen/ui_corner_large"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -374,7 +373,7 @@
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="5dp"
                 app:cardBackgroundColor="@color/home_card_background_color"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="@dimen/ui_corner_large"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -407,7 +406,7 @@
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="5dp"
                 app:cardBackgroundColor="@color/home_card_background_color"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="@dimen/ui_corner_large"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
@@ -440,7 +439,7 @@
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="5dp"
                 app:cardBackgroundColor="@color/home_card_background_color"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="@dimen/ui_corner_large"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 

@@ -20,7 +20,7 @@
         android:layout_margin="5dp"
         android:foreground="@drawable/selector_bg_12_trans"
         app:cardBackgroundColor="@color/home_card_background_color"
-        app:cardCornerRadius="12dp"
+        app:cardCornerRadius="@dimen/ui_corner_large"
         app:cardElevation="0dp">
 
         <!-- 内边距按模板可变（置顶内容卡要清零，留白全在行里），所以给它一个 id -->
@@ -46,36 +46,35 @@
 
                 <TextView
                     android:id="@+id/title"
+                android:textAppearance="@style/TextAppearance.C001apk.Section"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:maxLines="2"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
                     tools:text="热门应用" />
 
                 <TextView
                     android:id="@+id/moreText"
+                android:textAppearance="@style/TextAppearance.C001apk.Label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:text="更多 ›"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp"
                     android:visibility="gone" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/summary"
+                android:textAppearance="@style/TextAppearance.C001apk.Supporting"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:ellipsize="end"
                 android:lineSpacingExtra="4dp"
                 android:maxLines="4"
-                android:textSize="14sp"
                 android:visibility="gone"
                 tools:text="卡片自带的说明文字" />
 

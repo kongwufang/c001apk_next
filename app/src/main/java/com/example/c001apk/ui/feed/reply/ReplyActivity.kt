@@ -264,7 +264,8 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
         binding.out.setOnTouchListener(this)
         (binding.main as? SmoothInputLayout)?.setOnVisibilityChangeListener(this)
         (binding.main as? SmoothInputLayout)?.setOnKeyboardChangeListener(this)
-        val radius = listOf(16.dp.toFloat(), 16.dp.toFloat(), 0f, 0f)
+        val sheetRadius = resources.getDimension(R.dimen.ui_corner_extra_large)
+        val radius = listOf(sheetRadius, sheetRadius, 0f, 0f)
         val radiusBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(this@ReplyActivity.color)
@@ -466,8 +467,8 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
                 shape = GradientDrawable.RECTANGLE
                 setColor(sheetColor)
                 cornerRadii = floatArrayOf(
-                    16.dp.toFloat(), 16.dp.toFloat(),
-                    0f, 0f,
+                    resources.getDimension(R.dimen.ui_corner_extra_large), resources.getDimension(R.dimen.ui_corner_extra_large),
+                    resources.getDimension(R.dimen.ui_corner_extra_large), resources.getDimension(R.dimen.ui_corner_extra_large),
                     0f, 0f,
                     0f, 0f
                 )

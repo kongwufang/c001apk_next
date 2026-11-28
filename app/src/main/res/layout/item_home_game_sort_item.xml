@@ -18,7 +18,7 @@
     <!-- 世界频道的排序选项（最新回复 / 最近热门），点了打开对应的 feed 列表页 -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/button"
-        style="@style/Widget.Material3.Button.TonalButton"
+        style="@style/Widget.Material3Expressive.Button.TonalButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="8dp"

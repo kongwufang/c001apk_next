@@ -8,7 +8,7 @@
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
-    app:cardCornerRadius="12dp"
+    app:cardCornerRadius="@dimen/ui_corner_large"
     app:cardElevation="0dp"
     app:strokeWidth="1dp"
     app:strokeColor="?attr/colorOutlineVariant">
@@ -41,38 +41,36 @@
 
             <TextView
                 android:id="@+id/name"
+                android:textAppearance="@style/TextAppearance.C001apk.Section"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:maxLines="1"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:maxLines="1" />
 
             <TextView
                 android:id="@+id/uid"
+                android:textAppearance="@style/TextAppearance.C001apk.Supporting"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="?android:attr/textColorSecondary"
-                android:textSize="12sp" />
+                android:textColor="?android:attr/textColorSecondary" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/currentBadge"
+                android:textAppearance="@style/TextAppearance.C001apk.Label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="@string/accountCurrent"
             android:textColor="?attr/colorPrimary"
-            android:textSize="12sp"
-            android:textStyle="bold"
             android:visibility="gone" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/deleteButton"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.Material3Expressive.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
             android:minWidth="0dp"

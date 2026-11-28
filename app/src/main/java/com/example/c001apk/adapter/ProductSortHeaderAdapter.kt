@@ -103,11 +103,11 @@ class ProductSortHeaderAdapter(
                 ).apply {
                     id = View.generateViewId()
                     text = label
-                    textSize = 12f
+                    setTextAppearance(com.example.c001apk.R.style.TextAppearance_C001apk_Label)
                     isAllCaps = false
                     minWidth = 0
                     minimumWidth = 0
-                    minHeight = 0
+                    minHeight = (48 * resources.displayMetrics.density).toInt()
                     if (isSearch) {
                         layoutParams = LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f

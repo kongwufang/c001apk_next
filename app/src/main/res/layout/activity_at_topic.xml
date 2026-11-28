@@ -16,7 +16,7 @@
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolBar"
-            style="@style/Widget.Material3.SearchView.Toolbar"
+            style="@style/Widget.Material3Expressive.SearchView.Toolbar"
             android:layout_width="match_parent"
             android:layout_height="?actionBarSize"
             android:background="@null"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  M3E experiment layer (debug3 branch only).
+  Shared M3 Expressive component layer on every API level.
   Source: every difference between material 1.14.0 Base.Theme.Material3Expressive.Light
   and Base.Theme.Material3.Light: component styles / sizes / motion springs (44 items).
   Two categories are deliberately excluded, so this layer stays a pure shape+motion layer
@@ -48,7 +48,7 @@
         <item name="materialButtonToggleGroupStyle">@style/Widget.Material3Expressive.MaterialButtonToggleGroup</item>
         <item name="bottomNavigationStyle">@style/Widget.Material3Expressive.BottomNavigationView</item>
         <item name="navigationRailStyle">@style/Widget.Material3Expressive.NavigationRailView</item>
-        <item name="toolbarStyle">@style/Widget.Material3Expressive.Toolbar</item>
+        <item name="toolbarStyle">@style/Widget.C001apk.Toolbar</item>
         <item name="toolbarSurfaceStyle">@style/Widget.Material3Expressive.Toolbar.Surface</item>
         <item name="linearProgressIndicatorStyle">@style/Widget.Material3Expressive.LinearProgressIndicator</item>
         <item name="circularProgressIndicatorStyle">@style/Widget.Material3Expressive.CircularProgressIndicator</item>
@@ -62,6 +62,11 @@
         <item name="motionSpringDefaultEffects">@style/Motion.Material3.Spring.Expressive.Default.Effects</item>
         <item name="motionSpringSlowSpatial">@style/Motion.Material3.Spring.Expressive.Slow.Spatial</item>
         <item name="motionSpringSlowEffects">@style/Motion.Material3.Spring.Expressive.Slow.Effects</item>
+        <!-- No dedicated Expressive card/input classes in Material 1.14: retain M3 semantics. -->
+        <item name="materialCardViewStyle">@style/Widget.C001apk.Card</item>
+        <item name="textInputStyle">@style/Widget.Material3.TextInputLayout.OutlinedBox</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.C001apk.Title</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.C001apk.Section</item>
     </style>
 
 </resources>

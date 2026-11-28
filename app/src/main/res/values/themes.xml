@@ -5,7 +5,7 @@
         <item name="colorPrimaryVariant">@color/primary_dark_light_light_status_bar</item>
     </style>
 
-    <!-- debug3 实验：M3E 形态层插在中间，去掉 parent 即回到原生 M3 主题链 -->
+    <!-- All Android versions share the Expressive shape/motion layer; colors remain user-controlled. -->
     <style name="Platform.Theme.C001apk" parent="Theme.C001apk.M3E" />
 
     <style name="Theme.C001apk" parent="Platform.Theme.C001apk">
@@ -23,15 +23,7 @@
         <item name="preferenceTheme">@style/PreferenceThemeOverlay.Rikka.Material3.Mod</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="bottomSheetDialogTheme">@style/CustomBottomSheetDialog.Md3</item>
-        <!--
-          顶栏用 colorSurfaceContainer：与页面底（colorSurface）拉开一档。
-          目的：页面里出现可见的色块边界，转场滑动/缩放时才能看出内容在移动
-          （rikkahub 同款角色分配：页面底 = surface，顶栏 / 卡片 = surfaceContainer）。
-          只改 Background，形态仍继承各 API 链上原有的工具栏样式，
-          API≥29 的变体见 values-v29/themes.xml（那里 Platform.Theme.C001apk 不走 M3E 层）。
-          注意：AppBarLayout 的背景不动 —— 有些页面的 AppBar 没写 @null
-          （base_tablayout_viewpager 等），一起换会波及首页 tab 容器。
-        -->
+        <!-- Surface roles and expressive component defaults are shared on every API level. -->
         <item name="toolbarStyle">@style/Widget.C001apk.Toolbar</item>
         <!--
           窗口必须**不透明**：转场动画交给系统在 window surface 上播
@@ -48,14 +40,15 @@
         <item name="android:windowBackground">?attr/colorSurface</item>
     </style>
 
-    <!-- API<29：形态继承 M3E 工具栏，只改背景色 -->
+    <!-- One toolbar shape and typography on every supported Android version. -->
     <style name="Widget.C001apk.Toolbar" parent="Widget.Material3Expressive.Toolbar">
         <item name="android:background">?attr/colorSurfaceContainer</item>
+        <item name="titleTextAppearance">@style/TextAppearance.C001apk.Title</item>
     </style>
 
     <style name="PreferenceThemeOverlay.Rikka.Material3.Mod" parent="@style/PreferenceThemeOverlay">
         <item name="preferenceCategoryTitleTextAppearance">
-            @style/TextAppearance.Rikka.CategoryTitle.Material3
+            @style/TextAppearance.C001apk.Section
         </item>
         <item name="preferenceCategoryTitleTextColor">?colorPrimary</item>
         <item name="preferenceCategoryStyle">@style/Preference.Rikka.Category.Material3.Mod</item>
@@ -101,7 +94,7 @@
         <item name="cornerSizeTopRight">12dp</item>
     </style>
 
-    <style name="Theme.User" parent="Theme.Material3.DynamicColors.Light.Rikka">
+    <style name="Theme.User" parent="Theme.C001apk">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionBar">false</item>
@@ -178,23 +171,8 @@
     </style>
 
 
-    <style name="Widget.Material3.Button.TextButton.Mod" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
+    <style name="Widget.Material3.Button.TextButton.Mod" parent="Widget.Material3Expressive.Button.TextButton">
         <item name="android:textColor">?attr/colorControlNormal</item>
-        <item name="enforceTextAppearance">false</item>
-        <item name="android:maxWidth">@dimen/m3_btn_max_width</item>
-        <item name="android:paddingLeft">@dimen/m3_btn_text_btn_padding_left</item>
-        <item name="android:paddingRight">@dimen/m3_btn_text_btn_padding_right</item>
-        <item name="android:paddingTop">@dimen/m3_btn_padding_top</item>
-        <item name="android:paddingBottom">@dimen/m3_btn_padding_bottom</item>
-        <item name="android:insetTop">@dimen/m3_btn_inset</item>
-        <item name="android:insetBottom">@dimen/m3_btn_inset</item>
-        <item name="android:textAppearance">@macro/m3_comp_button_small_label_text</item>
-        <item name="shapeAppearance">@style/ShapeAppearance.M3.Comp.Button.Small.Container.Shape.Round
-        </item>
-        <item name="materialThemeOverlay">@style/ThemeOverlay.Material3.Button.TextButton</item>
-        <item name="iconTint">@color/m3_text_button_foreground_color_selector</item>
-        <item name="backgroundTint">@color/m3_text_button_background_color_selector</item>
-        <item name="rippleColor">@color/m3_text_button_ripple_color_selector</item>
     </style>
 
     <style name="OverflowMenu" parent="Widget.Material3.PopupMenu.Overflow">
@@ -224,20 +202,19 @@
         <item name="ccv_foreground">?android:selectableItemBackground</item>
     </style>
 
-    <style name="Toolbar.TitleText" parent="TextAppearance.Widget.AppCompat.Toolbar.Title">
-        <item name="android:textSize">18sp</item>
+    <style name="Toolbar.TitleText" parent="TextAppearance.C001apk.Title">
     </style>
 
-    <style name="ThemeOverlay.MaterialAlertDialog.Rounded" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+    <style name="ThemeOverlay.MaterialAlertDialog.Rounded" parent="ThemeOverlay.Material3Expressive.MaterialAlertDialog">
         <item name="alertDialogStyle">@style/MaterialAlertDialog.Rounded</item>
     </style>
 
-    <style name="MaterialAlertDialog.Rounded" parent="MaterialAlertDialog.MaterialComponents">
+    <style name="MaterialAlertDialog.Rounded" parent="MaterialAlertDialog.Material3">
         <item name="shapeAppearance">@style/ShapeAppearance.MaterialAlertDialog.Rounded</item>
     </style>
 
     <style name="ShapeAppearance.MaterialAlertDialog.Rounded" parent="">
-        <item name="cornerSize">12dp</item>
+        <item name="cornerSize">@dimen/ui_corner_extra_large</item>
     </style>
 
     <style name="user">
@@ -254,8 +231,8 @@
 
     <style name="CustomShapeAppearanceBottomSheetDialog" parent="">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSizeTopRight">16dp</item>
-        <item name="cornerSizeTopLeft">16dp</item>
+        <item name="cornerSizeTopRight">@dimen/ui_corner_extra_large</item>
+        <item name="cornerSizeTopLeft">@dimen/ui_corner_extra_large</item>
         <item name="cornerSizeBottomRight">0dp</item>
         <item name="cornerSizeBottomLeft">0dp</item>
     </style>
@@ -265,7 +242,7 @@
         <item name="android:windowExitAnimation">@anim/anim_bottom_sheet_slide_down</item>
     </style>
 
-    <style name="AppThemeTranslucent" parent="Theme.Material3.DynamicColors.DayNight.Rikka">
+    <style name="AppThemeTranslucent" parent="Theme.C001apk">
         <!--设置dialog的背景-->
         <item name="android:windowBackground">@android:color/transparent</item>
         <!--是否半透明-->

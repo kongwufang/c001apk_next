@@ -27,7 +27,7 @@
         android:layout_marginEnd="12dp"
         android:layout_marginBottom="6dp"
         app:cardBackgroundColor="?attr/colorSurface"
-        app:cardCornerRadius="12dp"
+        app:cardCornerRadius="@dimen/ui_corner_large"
         app:cardElevation="0dp">
 
         <androidx.constraintlayout.widget.ConstraintLayout

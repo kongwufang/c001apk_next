@@ -7,7 +7,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     app:cardBackgroundColor="?attr/colorSurfaceVariant"
-    app:cardCornerRadius="12dp"
+    app:cardCornerRadius="@dimen/ui_corner_large"
     app:cardElevation="0dp"
     app:strokeWidth="0dp">
 
@@ -28,14 +28,13 @@
 
             <TextView
                 android:id="@+id/title"
+                android:textAppearance="@style/TextAppearance.C001apk.Section"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="?attr/colorPrimary"
-                android:textSize="15sp"
-                android:textStyle="bold"
                 tools:text="发现新版本 1.0.8" />
 
         </LinearLayout>
@@ -58,22 +57,22 @@
 
             <TextView
                 android:id="@+id/changelog"
+                android:textAppearance="@style/TextAppearance.C001apk.Supporting"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:lineSpacingExtra="3dp"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp"
                 tools:text="· 修复了 xxx" />
 
         </com.example.c001apk.view.MaxHeightNestedScrollView>
 
         <TextView
             android:id="@+id/updateStatus"
+                android:textAppearance="@style/TextAppearance.C001apk.Supporting"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="13sp"
             android:visibility="gone"
             tools:text="@string/update_waiting_for_wifi"
             tools:visibility="visible" />
@@ -99,7 +98,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/skip"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Material3Expressive.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:minWidth="0dp"
@@ -108,7 +107,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/updateAction"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/Widget.Material3Expressive.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
