@@ -1,6 +1,8 @@
 package com.example.c001apk.view
 
 import android.content.Context
+import android.graphics.Rect
+import android.view.ViewGroup
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
@@ -40,12 +42,15 @@ class FeedAuthorOverlay @JvmOverloads constructor(
             t.measure(MeasureSpec.makeMeasureSpec(a.width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(a.height, MeasureSpec.EXACTLY))
         }
-        val origin = IntArray(2)
-        val end = IntArray(2)
-        getLocationInWindow(origin)
-        a.getLocationInWindow(end)
-        val x = end[0] - origin[0]
-        val y = end[1] - origin[1]
+        // Convert through the common parent, not window coordinates: this also works
+        // during the first layout before attachment and never includes target translation.
+        val common = parent as? ViewGroup ?: return
+        val end = Rect(0, 0, a.width, a.height)
+        common.offsetDescendantRectToMyCoords(a, end)
+        val origin = Rect(0, 0, width, height)
+        common.offsetDescendantRectToMyCoords(this, origin)
+        val x = end.left - origin.left
+        val y = end.top - origin.top
         t.layout(x, y, x + a.width, y + a.height)
         placement?.invoke()
     }
