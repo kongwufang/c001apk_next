@@ -358,8 +358,11 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
         titleSwitchProgress = 0f
         restoreContentAuthorRow()
         ViewCompat.setTranslationZ(binding.appBar, 1f)
-        ViewCompat.setTranslationZ(binding.topMask, 3f)
-        ViewCompat.setTranslationZ(binding.authorOverlay, 2f)
+        // AppBar has its own elevation animator; place the overlay above its maximum
+        // lifted elevation too (translationZ alone is added to, not a replacement for elevation).
+        val overlayZ = maxOf(binding.appBar.z + 1f, 16.dp.toFloat())
+        ViewCompat.setTranslationZ(binding.authorOverlay, overlayZ)
+        ViewCompat.setTranslationZ(binding.topMask, overlayZ + 1f)
         binding.authorOverlay.follow(binding.titleProfileAnchor, binding.titleProfile) {
             applyTitleSwitch(titleSwitchProgress)
         }
