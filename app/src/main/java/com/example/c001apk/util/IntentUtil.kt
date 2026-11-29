@@ -10,9 +10,9 @@ object IntentUtil {
     fun shareText(ctx: Context, text: String) {
         val payload = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, ctx.getString(R.string.share))
             putExtra(Intent.EXTRA_TEXT, text)
-            // Keep the 10010 task hint on the SEND payload. Some OEM sharesheets use
-            // the nested intent's flags when choosing their launch/return animation.
+            // Match the complete 10010 text-share payload for OEM compatibility testing.
             // This is deliberately not a custom ActivityOptions animation.
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

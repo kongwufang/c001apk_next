@@ -42,6 +42,7 @@ class ShareLaunchTest {
         assertEquals(Intent.ACTION_SEND, payload.action)
         assertEquals("text/plain", payload.type)
         assertEquals(url, payload.getStringExtra(Intent.EXTRA_TEXT))
+        assertEquals(activity.getString(com.example.c001apk.R.string.share), payload.getStringExtra(Intent.EXTRA_SUBJECT))
         assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK, payload.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
         assertNull(payload.`package`)
         assertFalse(activity.withOptions)
@@ -62,6 +63,7 @@ class ShareLaunchTest {
         assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK, chooser.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
         assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK, payload.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
         assertEquals(url, payload.getStringExtra(Intent.EXTRA_TEXT))
+        assertEquals(app.getString(com.example.c001apk.R.string.share), payload.getStringExtra(Intent.EXTRA_SUBJECT))
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
     }
 }
