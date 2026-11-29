@@ -29,6 +29,8 @@ internal class SideCardAdapter(
     private val onSkipVersion: (Long) -> Unit,
     private val onInstall: (Long) -> Unit,
     private val onNoticeDismissed: (String) -> Unit,
+    private val includeUpdate: Boolean = true,
+    private val includeNotices: Boolean = true,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private companion object {
@@ -42,6 +44,7 @@ internal class SideCardAdapter(
     private val noticeOffset: Int get() = if (update == null) 0 else 1
 
     fun setNotices(newNotices: List<NoticeRepo.Card>) {
+        if (!includeNotices) return
         val old = notices
         val current = newNotices.filterNot { PrefManager.isNoticeDismissed(it.id) }
         if (old == current) return
@@ -72,6 +75,7 @@ internal class SideCardAdapter(
     }
 
     fun setUpdate(state: UpdateState) {
+        if (!includeUpdate) return
         val old = update
         val current = state.takeIf { it.infoOrNull != null }
         if (old == current) return
@@ -102,7 +106,10 @@ internal class SideCardAdapter(
         return if (viewType == TYPE_NOTICE)
             NoticeHolder(inf.inflate(R.layout.item_side_notice, parent, false))
         else
-            UpdateHolder(inf.inflate(R.layout.item_side_update, parent, false))
+            UpdateHolder(inf.inflate(R.layout.item_side_update, parent, false).apply {
+                (layoutParams as? androidx.recyclerview.widget.StaggeredGridLayoutManager.LayoutParams)
+                    ?.isFullSpan = true
+            })
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
