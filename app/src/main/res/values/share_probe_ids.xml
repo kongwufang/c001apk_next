@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="shareProbeOfficial" type="id" />
+    <item name="shareProbeLegacy" type="id" />
+    <item name="shareProbePlain" type="id" />
+</resources>

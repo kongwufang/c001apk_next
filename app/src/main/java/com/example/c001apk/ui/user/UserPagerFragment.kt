@@ -279,6 +279,7 @@ class UserPagerFragment : BasePagerFragment() {
 
         binding.toolBar.apply {
             inflateMenu(R.menu.user_menu)
+            com.example.c001apk.util.ShareContentProbe.addTo(menu)
             menuBlock = menu?.findItem(R.id.block)
             menuBlock?.title = getMenuTitle(menuBlock?.title)
             // 自己的主页：不能拉黑 / 举报自己
@@ -301,6 +302,11 @@ class UserPagerFragment : BasePagerFragment() {
 
             setOnMenuItemClickListener {
                 when (it.itemId) {
+                    R.id.shareProbeOfficial, R.id.shareProbeLegacy, R.id.shareProbePlain -> {
+                        com.example.c001apk.util.ShareContentProbe.content(it.itemId, viewModel.uid)?.let { text ->
+                            IntentUtil.shareText(requireContext(), text)
+                        }
+                    }
                     R.id.check -> {
                         val data = viewModel.userData
                         MaterialAlertDialogBuilder(requireContext()).apply {
