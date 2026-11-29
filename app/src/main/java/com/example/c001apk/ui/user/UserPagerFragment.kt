@@ -39,6 +39,21 @@ class UserPagerFragment : BasePagerFragment() {
     private val viewModel by viewModels<UserViewModel>(ownerProducer = { requireActivity() })
     private lateinit var userBinding: BaseViewUserBinding
     private var menuBlock: MenuItem? = null
+    private var menuShareLaunch: com.example.c001apk.util.MenuShareLaunch? = null
+
+    private fun shareAfterMenuDismiss(text: String) {
+        menuShareLaunch?.cancel()
+        menuShareLaunch = com.example.c001apk.util.MenuShareLaunch(binding.toolBar, viewLifecycleOwner) {
+            menuShareLaunch = null
+            context?.let { IntentUtil.shareText(it, text) }
+        }.also { it.start() }
+    }
+
+    override fun onDestroyView() {
+        menuShareLaunch?.cancel()
+        menuShareLaunch = null
+        super.onDestroyView()
+    }
 
     /** 签名当前是不是展开态（折叠时只留 2 行） */
     private var bioExpanded = false
@@ -304,7 +319,7 @@ class UserPagerFragment : BasePagerFragment() {
                 when (it.itemId) {
                     R.id.shareProbeOfficial, R.id.shareProbeLegacy, R.id.shareProbePlain -> {
                         com.example.c001apk.util.ShareContentProbe.content(it.itemId, viewModel.uid)?.let { text ->
-                            IntentUtil.shareText(requireContext(), text)
+                            shareAfterMenuDismiss(text)
                         }
                     }
                     R.id.check -> {
@@ -358,7 +373,7 @@ class UserPagerFragment : BasePagerFragment() {
 
                     R.id.share -> {
                         CoolapkLinks.user(viewModel.uid)?.let { url ->
-                            IntentUtil.shareText(requireContext(), url)
+                            shareAfterMenuDismiss(url)
                         }
                     }
 
