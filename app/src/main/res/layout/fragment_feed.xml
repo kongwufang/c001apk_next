@@ -222,6 +222,7 @@
             android:layout_height="wrap_content"
             android:background="@null"
             android:clipChildren="false"
+            android:outlineProvider="none"
             android:fitsSystemWindows="false"
             app:fitsSystemWindowsInsets="@integer/internal_fragment_top_insets">
 
@@ -229,6 +230,7 @@
                 android:id="@+id/toolBar"
                 android:layout_width="match_parent"
                 android:layout_height="?attr/actionBarSize"
+                android:outlineProvider="none"
                 android:clipChildren="false">
 
                 <androidx.constraintlayout.widget.ConstraintLayout
@@ -327,6 +329,7 @@
             android:id="@+id/authorOverlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:outlineProvider="none"
             android:clipChildren="false"
             android:clipToPadding="false">
                 <androidx.constraintlayout.widget.ConstraintLayout
@@ -420,6 +423,7 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:background="?android:windowBackground"
+            android:outlineProvider="none"
             android:clickable="false"
             android:focusable="false" />
 

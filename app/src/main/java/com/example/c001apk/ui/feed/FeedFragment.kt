@@ -381,6 +381,8 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
         ViewCompat.setTranslationZ(binding.appBar, 1f)
         // AppBar has its own elevation animator; place the overlay above its maximum
         // lifted elevation too (translationZ alone is added to, not a replacement for elevation).
+        // These layers use outlineProvider=none in XML: Z is for ordering only, never a
+        // shadow beneath the opaque status-bar mask. Do not lower Z to suppress shadows.
         val overlayZ = maxOf(binding.appBar.z + 1f, 16.dp.toFloat())
         ViewCompat.setTranslationZ(binding.authorOverlay, overlayZ)
         ViewCompat.setTranslationZ(binding.topMask, overlayZ + 1f)
