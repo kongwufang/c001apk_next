@@ -30,7 +30,7 @@ class FeedRecommendAdapterTest {
 
     @Before
     fun setUp() {
-        val application = RuntimeEnvironment.getApplication<Application>()
+        val application = RuntimeEnvironment.getApplication()
         MyApplication.context = application
         parent = FrameLayout(ContextThemeWrapper(application, R.style.Theme_C001apk))
     }
