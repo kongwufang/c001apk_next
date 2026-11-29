@@ -1,0 +1,585 @@
+package com.example.c001apk.ui.publish
+
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import com.example.c001apk.di.Api1Service
+import com.example.c001apk.util.PrefManager
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import retrofit2.Response
+import retrofit2.Retrofit
+import retrofit2.http.Field
+import retrofit2.http.FormUrlEncoded
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Query
+import java.math.BigDecimal
+
+/** Only discovery and permission checks: this interface never publishes or changes a target. */
+internal interface PublishTargetApi {
+    @GET("/v6/member/recentFeedTargetList")
+    suspend fun recent(@Query("page") page: Int): Response<JsonObject>
+
+    @GET("/v6/topic/hotTagList")
+    suspend fun topics(@Query("page") page: Int, @Query("hotType") hotType: String = "total",
+                       @Query("recommend") recommend: Int = 1): Response<JsonObject>
+
+    @GET("/v6/product/categoryDetailList")
+    suspend fun products(@Query("page") page: Int, @Query("type") type: String = "category",
+                         @Query("id") id: String = "0"): Response<JsonObject>
+
+    @GET("/v6/apk/apkStatList")
+    suspend fun apps(@Query("page") page: Int, @Query("type") type: String = "today",
+                     @Query("column") column: String = "commentnum"): Response<JsonObject>
+
+    @GET("/v6/search")
+    suspend fun search(@Query("type") type: String, @Query("searchValue") value: String,
+                       @Query("page") page: Int, @Query("firstItem") first: String,
+                       @Query("lastItem") last: String): Response<JsonObject>
+
+    @GET("/v6/topic/newTagDetail")
+    suspend fun topicDetail(@Query("tag") title: String): Response<JsonObject>
+
+    @GET("/v6/product/detail")
+    suspend fun productDetail(@Query("id") id: String): Response<JsonObject>
+
+    @FormUrlEncoded
+    @POST("/v6/topic/checkPublishLimit")
+    suspend fun checkTopic(@Field("tags") title: String,
+                           @Field("feedType") feedType: String = "feed"): Response<JsonObject>
+
+    @GET("/v6/feed/checkSubTabPublishLimit")
+    suspend fun checkSubTab(@Query("targetType") type: String, @Query("targetId") id: String,
+                            @Query("subTabId") subTabId: String,
+                            @Query("subTabTitle") subTabTitle: String): Response<JsonObject>
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface PublishTargetEntryPoint {
+    @Api1Service fun retrofit(): Retrofit
+}
+
+/**
+ * Activity-owned, dialog-only publishing destination controller. The parent owns submission.
+ * Pass the same savedInstanceState to this constructor and [saveState] from onSaveInstanceState.
+ * [initial] is used only if there is no saved destination; callers resolve launch/draft fallback.
+ * All entry points are intended for the main thread (as are Activity UI and lifecycleScope).
+ */
+class PublishTargetPicker(
+    private val activity: FragmentActivity,
+    container: ViewGroup,
+    initial: PublishDestination = PublishDestination(),
+    savedState: Bundle? = null,
+    private val onChanged: ((PublishDestination) -> Unit)? = null,
+) {
+    private data class Account(val uid: String, val generation: Long)
+    private fun account(): Account = synchronized(PrefManager) {
+        Account(PrefManager.uid, PrefManager.messageAccountGeneration)
+    }
+    private val selectionAccount = savedState?.takeIf { it.containsKey(STATE_UID) }?.let {
+        Account(it.getString(STATE_UID).orEmpty(), it.getLong(STATE_GENERATION))
+    } ?: account()
+
+    @Suppress("DEPRECATION")
+    var destination: PublishDestination = try {
+        savedState?.getParcelable<PublishDestination>(STATE_DESTINATION) ?: initial
+    } catch (_: RuntimeException) { initial }
+        private set
+
+    private val api by lazy {
+        EntryPointAccessors.fromApplication(activity.applicationContext, PublishTargetEntryPoint::class.java)
+            .retrofit().create(PublishTargetApi::class.java)
+    }
+    private var generation = 0L
+    private var pending: Job? = null
+    private var validating = false
+    private val targetButton = button("") { showPicker() }
+    private val subTabButton = button("") { showSubTabs() }
+    private val removeButton = button("移除发布目标") {
+        MaterialAlertDialogBuilder(activity).setTitle("移除发布目标？")
+            .setMessage("同时清除子板块及其附加信息。")
+            .setNegativeButton("取消", null).setPositiveButton("移除") { _, _ ->
+                if (validating) return@setPositiveButton
+                invalidatePending()
+                applyDestination(PublishDestination())
+            }.show()
+    }
+
+    init {
+        container.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(targetButton)
+            addView(subTabButton)
+            addView(removeButton)
+        }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        render()
+    }
+
+    fun saveState(out: Bundle) {
+        out.putParcelable(STATE_DESTINATION, destination)
+        out.putString(STATE_UID, selectionAccount.uid)
+        out.putLong(STATE_GENERATION, selectionAccount.generation)
+    }
+
+    /** Rechecks server permissions immediately before the parent's actual publish call. */
+    suspend fun validateForPublish(): Boolean {
+        if (validating) { feedback("正在检查发布目标，请稍候。"); return false }
+        // Cancel any in-progress selection; it must not overwrite a validated destination later.
+        val token = invalidatePending()
+        val expected = destination
+        if (!checkAccount()) return false
+        if (!localValidation(expected)) return false
+        validating = true
+        targetButton.isEnabled = false
+        subTabButton.isEnabled = false
+        removeButton.isEnabled = false
+        return try {
+            preflight(expected)
+            if (token != generation || expected != destination) {
+                feedback("发布目标已更改，请重新发布。")
+                false
+            } else checkAccount()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: PickerFailure) {
+            feedback(error.message ?: "发布目标权限检查未通过。")
+            false
+        } catch (_: Exception) {
+            feedback("无法验证发布目标，请检查网络后重试。")
+            false
+        } finally {
+            validating = false
+            targetButton.isEnabled = true
+            subTabButton.isEnabled = true
+            removeButton.isEnabled = true
+        }
+    }
+
+    private fun button(label: String, action: () -> Unit) = MaterialButton(activity).apply {
+        text = label
+        setOnClickListener { action() }
+    }
+
+    private fun render() {
+        targetButton.text = "发布到：${destination.target?.title ?: "未选择"}"
+        val extra = listOf(destination.subData, destination.subCategory).filter { it.isNotBlank() }.joinToString(" · ")
+        subTabButton.text = "子板块：${destination.subTab?.title ?: "未选择"}${if (extra.isEmpty()) "" else "（$extra）"}"
+        subTabButton.visibility = if (destination.target?.type in setOf("tag", "product_phone")) View.VISIBLE else View.GONE
+        removeButton.visibility = if (destination.target != null) View.VISIBLE else View.GONE
+    }
+
+    private fun applyDestination(value: PublishDestination) {
+        destination = value
+        render()
+        onChanged?.invoke(value)
+    }
+
+    private fun invalidatePending(): Long {
+        generation++
+        pending?.cancel()
+        pending = null
+        return generation
+    }
+
+    private fun checkAccount(): Boolean {
+        if (account() == selectionAccount) return true
+        feedback("账号已切换，请退出发布页后重新打开，避免使用其他账号的发布目标。")
+        return false
+    }
+
+    private enum class Source(val title: String, val searchType: String?) {
+        RECENT("最近", null), TOPIC("话题", "feedTopic"), PRODUCT("产品", "product"), APP("应用", "localApkGame")
+    }
+
+    private fun showPicker() {
+        if (validating || !checkAccount()) return
+        invalidatePending()
+        val pickerAccount = account()
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(8))
+        }
+        val tabs = TabLayout(activity)
+        Source.values().forEach { tabs.addTab(tabs.newTab().setText(it.title)) }
+        content.addView(tabs)
+        val searchLayout = TextInputLayout(activity).apply { hint = "输入关键词后点击搜索" }
+        val queryInput = TextInputEditText(activity).apply { isSingleLine = true }
+        searchLayout.addView(queryInput)
+        content.addView(searchLayout)
+        val actions = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val status = TextView(activity).apply { setPadding(0, dp(8), 0, dp(8)) }
+        val rows = ArrayList<PublishTarget>()
+        val labels = ArrayList<String>()
+        val adapter = ArrayAdapter(activity, android.R.layout.simple_list_item_1, labels)
+        val list = ListView(activity).apply { this.adapter = adapter }
+        val search = button("搜索") {}
+        val reset = button("推荐列表") {}
+        val more = button("加载更多") {}
+        actions.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(reset, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(actions)
+        content.addView(status)
+        content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)))
+        content.addView(more)
+        val dialog = MaterialAlertDialogBuilder(activity).setTitle("选择发布目标")
+            .setView(content).setNegativeButton("取消", null).create()
+        var source = Source.RECENT
+        var query = ""
+        var page = 0
+        var first = ""
+        var last = ""
+        var loading = false
+        var exhausted = false
+        var request: Job? = null
+        var requestGeneration = 0L
+        fun isCurrent(token: Long) = dialog.isShowing && token == requestGeneration && account() == pickerAccount
+        fun load(clear: Boolean) {
+            if (!checkAccount()) return
+            if (!clear && (loading || exhausted)) return
+            requestGeneration++
+            val token = requestGeneration
+            request?.cancel()
+            if (clear) {
+                rows.clear(); labels.clear(); adapter.notifyDataSetChanged()
+                page = 0; first = ""; last = ""; exhausted = false
+            }
+            val nextPage = page + 1
+            val requestedSource = source
+            val requestedQuery = query
+            loading = true
+            more.isEnabled = false
+            status.text = "正在加载…"
+            request = activity.lifecycleScope.launch {
+                try {
+                    val response = if (requestedQuery.isNotBlank()) {
+                        api.search(requestedSource.searchType ?: throw PickerFailure("请先选择话题、产品或应用分类。"),
+                            requestedQuery, nextPage, first, last)
+                    } else when (requestedSource) {
+                        Source.RECENT -> api.recent(nextPage)
+                        Source.TOPIC -> api.topics(nextPage)
+                        Source.PRODUCT -> api.products(nextPage)
+                        Source.APP -> api.apps(nextPage)
+                    }
+                    val body = checkedBody(response)
+                    val incoming = flattenTargets(body)
+                    if (!isCurrent(token)) return@launch
+                    val existing = rows.map { it.type to it.id }.toHashSet()
+                    val added = incoming.filter { existing.add(it.type to it.id) }
+                    rows.addAll(added)
+                    labels.addAll(added.map { "${it.title} · ${typeLabel(it.type)}" })
+                    adapter.notifyDataSetChanged()
+                    if (first.isEmpty()) first = incoming.firstOrNull()?.id.orEmpty()
+                    last = incoming.lastOrNull()?.id ?: last
+                    page = nextPage
+                    // Some discovery endpoints ignore page. Never offer an endless duplicate loop.
+                    exhausted = incoming.isEmpty() || added.isEmpty()
+                    status.text = if (rows.isEmpty()) "没有可用目标，请更换分类或关键词。"
+                        else if (exhausted) "已加载 ${rows.size} 个目标，没有更多结果。" else "已加载 ${rows.size} 个目标"
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: PickerFailure) {
+                    if (isCurrent(token)) status.text = error.message
+                } catch (_: Exception) {
+                    if (isCurrent(token)) status.text = "加载失败，请点击加载更多重试。"
+                } finally {
+                    if (isCurrent(token)) {
+                        loading = false
+                        more.isEnabled = !exhausted
+                    } else if (dialog.isShowing && account() != pickerAccount) {
+                        status.text = "账号已切换，请关闭此窗口并重新打开发布页。"
+                    }
+                }
+            }
+        }
+        search.setOnClickListener {
+            if (source.searchType == null) { feedback("请先选择话题、产品或应用分类再搜索。"); return@setOnClickListener }
+            val value = queryInput.text?.toString()?.trim().orEmpty()
+            if (value.isEmpty()) { queryInput.error = "请输入关键词"; return@setOnClickListener }
+            if (value.length > 100) { queryInput.error = "关键词请勿超过 100 字"; return@setOnClickListener }
+            query = value
+            load(true)
+        }
+        reset.setOnClickListener { query = ""; queryInput.setText(""); load(true) }
+        more.setOnClickListener { load(false) }
+        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) {
+                source = Source.values()[tab.position]
+                query = ""; queryInput.setText("")
+                search.isEnabled = source.searchType != null
+                searchLayout.visibility = if (source.searchType == null) View.GONE else View.VISIBLE
+                load(true)
+            }
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        })
+        list.setOnItemClickListener { _, _, position, _ ->
+            val target = rows.getOrNull(position) ?: return@setOnItemClickListener
+            if (!checkAccount()) return@setOnItemClickListener
+            // Dismiss first: dismiss cancels discovery only, never the following permission check.
+            dialog.dismiss()
+            choose(PublishDestination(target = target)) // changing target always clears subtab data
+        }
+        dialog.setOnDismissListener { requestGeneration++; request?.cancel() }
+        dialog.show()
+        search.isEnabled = false
+        searchLayout.visibility = View.GONE
+        load(true)
+    }
+
+    private fun showSubTabs() {
+        if (validating || !checkAccount()) return
+        val target = destination.target ?: return
+        val token = invalidatePending()
+        if (target.subTabs.isEmpty() && target.type in setOf("tag", "product_phone")) {
+            val progress = MaterialAlertDialogBuilder(activity).setMessage("正在加载子板块…")
+                .setNegativeButton("取消", null).create()
+            progress.setOnDismissListener { if (token == generation) invalidatePending() }
+            progress.show()
+            pending = activity.lifecycleScope.launch {
+                try {
+                    val body = checkedBody(if (target.type == "tag") api.topicDetail(target.title) else api.productDetail(target.id))
+                    val hydrated = detailTarget(body, target)
+                        ?: throw PickerFailure("无法获取当前目标的子板块，请稍后重试。")
+                    if (token != generation || destination.target != target || !checkAccount()) return@launch
+                    if (hydrated.subTabs.isEmpty()) feedback("此目标没有可选择的子板块。")
+                    else {
+                        // Metadata only: retain the selection and extras, and do not manufacture tabs.
+                        applyDestination(destination.copy(target = hydrated))
+                        showSubTabDialog(hydrated)
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: PickerFailure) { if (token == generation) feedback(error.message ?: "子板块加载失败。") }
+                catch (_: Exception) { if (token == generation) feedback("子板块加载失败，请检查网络后重试。") }
+                finally { progress.setOnDismissListener(null); progress.dismiss() }
+            }
+        } else showSubTabDialog(target)
+    }
+
+    private fun showSubTabDialog(target: PublishTarget) {
+        val token = generation
+        val tabs = target.subTabs.filter { it.id.isNotBlank() && it.id != "0" }
+        MaterialAlertDialogBuilder(activity).setTitle("选择子板块")
+            .setItems((listOf("不选择子板块") + tabs.map { it.title }).toTypedArray()) { _, index ->
+                if (validating || token != generation || destination.target != target || !checkAccount()) return@setItems
+                if (index == 0) choose(PublishDestination(target))
+                else {
+                    val subTab = tabs[index - 1]
+                    if (subTab.id == "5") showNumericData(target, subTab)
+                    else if (subTab.id in setOf("1", "2")) feedback("“${subTab.title}”需要续航或多项跑分专用表单，当前暂不支持。请使用官方客户端，或选择其他子板块。")
+                    else choose(PublishDestination(target, subTab))
+                }
+            }.setNegativeButton("取消", null).show()
+    }
+
+    private fun showNumericData(target: PublishTarget, subTab: PublishSubTab) {
+        val token = generation
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), 0, dp(24), 0)
+        }
+        val inputLayout = TextInputLayout(activity).apply { hint = "数值（必填，非负数）" }
+        val input = TextInputEditText(activity).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            if (destination.subTab?.id == subTab.id) setText(destination.subData)
+        }
+        inputLayout.addView(input)
+        root.addView(inputLayout)
+        var category = destination.subCategory.takeIf { it in subTab.categories }.orEmpty()
+        val categoryButton = button("分类：${category.ifEmpty { "未选择（可选）" }}") {}
+        if (subTab.categories.isNotEmpty()) {
+            root.addView(categoryButton)
+            categoryButton.setOnClickListener {
+                val choices = listOf("不选择分类") + subTab.categories
+                MaterialAlertDialogBuilder(activity).setTitle("分类（可选）")
+                    .setItems(choices.toTypedArray()) { _, position ->
+                        category = if (position == 0) "" else subTab.categories[position - 1]
+                        categoryButton.text = "分类：${category.ifEmpty { "未选择（可选）" }}"
+                    }.setNegativeButton("取消", null).show()
+            }
+        }
+        val dialog = MaterialAlertDialogBuilder(activity).setTitle(subTab.title).setView(root)
+            .setNegativeButton("取消", null).setPositiveButton("检查并选择", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val value = input.text?.toString()?.trim().orEmpty()
+                if (!validNumber(value)) { inputLayout.error = "请输入有效非负数（最多 18 位整数、6 位小数）"; return@setOnClickListener }
+                if (token != generation || destination.target != target || !checkAccount()) { dialog.dismiss(); return@setOnClickListener }
+                dialog.dismiss()
+                choose(PublishDestination(target, subTab, value, category))
+            }
+        }
+        dialog.show()
+    }
+
+    private fun choose(value: PublishDestination) {
+        if (validating || !checkAccount() || !localValidation(value)) return
+        val token = invalidatePending()
+        val expectedAccount = account()
+        val progress = MaterialAlertDialogBuilder(activity).setMessage("正在检查发布权限…")
+            .setNegativeButton("取消", null).create()
+        progress.setOnCancelListener { if (token == generation) invalidatePending() }
+        progress.setOnDismissListener { if (token == generation) invalidatePending() }
+        progress.show()
+        pending = activity.lifecycleScope.launch {
+            try {
+                preflight(value)
+                if (token == generation && account() == expectedAccount && checkAccount()) {
+                    applyDestination(value)
+                } else if (account() != expectedAccount) {
+                    feedback("账号已切换，未应用发布目标。请重新打开发布页。")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: PickerFailure) {
+                if (token == generation) feedback(error.message ?: "发布权限检查未通过，已保留原选择。")
+            } catch (_: Exception) {
+                if (token == generation) feedback("网络检查失败，已保留原选择，请重试。")
+            } finally {
+                // Remove listener before programmatic dismiss so this job does not cancel itself.
+                progress.setOnDismissListener(null)
+                progress.dismiss()
+            }
+        }
+    }
+
+    private fun localValidation(value: PublishDestination): Boolean {
+        val target = value.target
+        val subTab = value.subTab
+        val error = when {
+            target == null && (subTab != null || value.subData.isNotBlank() || value.subCategory.isNotBlank()) -> "发布目标为空，请重新选择。"
+            target != null && (target.type !in setOf("tag", "product_phone", "apk") || target.id.isBlank() || target.title.isBlank()) -> "不支持的发布目标，请重新选择。"
+            subTab != null && target?.subTabs?.none { it.id == subTab.id } != false -> "子板块不属于当前目标，请重新选择。"
+            subTab != null && subTab.id in setOf("1", "2") -> "当前子板块需要尚不支持的续航或跑分专用表单，请重新选择。"
+            subTab?.id == "5" && !validNumber(value.subData) -> "请为此子板块填写有效的非负数值。"
+            subTab?.id == "5" && value.subCategory.isNotEmpty() && value.subCategory !in subTab.categories -> "分类已失效，请重新选择子板块分类。"
+            subTab?.id != "5" && (value.subData.isNotEmpty() || value.subCategory.isNotEmpty()) -> "子板块附加信息无效，请重新选择子板块。"
+            else -> null
+        }
+        if (error != null) feedback(error)
+        return error == null
+    }
+
+    private suspend fun preflight(value: PublishDestination) {
+        fun requireAccount() {
+            if (account() != selectionAccount) throw PickerFailure("账号已切换，已取消权限检查，请重新打开发布页。")
+        }
+        requireAccount()
+        val target = value.target ?: return
+        if (target.type == "tag") {
+            checkedBody(api.checkTopic(target.title))
+            requireAccount()
+        }
+        value.subTab?.let {
+            requireAccount()
+            checkedBody(api.checkSubTab(if (target.type == "tag") "feed_tag" else target.type,
+                target.id, it.id, it.title))
+            requireAccount()
+        }
+    }
+
+    private fun feedback(message: String) {
+        if (!activity.isFinishing && !activity.isDestroyed) Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+    }
+    private fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
+
+    private class PickerFailure(message: String) : Exception(message)
+
+    companion object {
+        private const val STATE_DESTINATION = "publishTargetPicker.destination"
+        private const val STATE_UID = "publishTargetPicker.uid"
+        private const val STATE_GENERATION = "publishTargetPicker.accountGeneration"
+
+        private fun validNumber(value: String): Boolean =
+            value.matches(Regex("[0-9]{1,18}(\\.[0-9]{1,6})?")) &&
+                value.toBigDecimalOrNull()?.let { it >= BigDecimal.ZERO } == true
+
+        private fun typeLabel(type: String): String = when (type) {
+            "tag" -> "话题"
+            "product_phone" -> "产品"
+            "apk" -> "应用"
+            else -> "目标"
+        }
+
+        /** Traverse only official card containers, never arbitrary nested objects (ads/URLs/etc.). */
+        internal fun flattenTargets(root: JsonObject): List<PublishTarget> {
+            val result = LinkedHashMap<Pair<String, String>, PublishTarget>()
+            fun visit(element: JsonElement?, depth: Int) {
+                if (element == null || depth > 20) return
+                when {
+                    element.isJsonArray -> element.asJsonArray.forEach { visit(it, depth + 1) }
+                    element.isJsonObject -> {
+                        val obj = element.asJsonObject
+                        PublishTarget.fromJson(obj)?.let { result[it.type to it.id] = it }
+                        listOf("entities", "data").forEach { key ->
+                            obj.get(key)?.takeIf { it.isJsonArray || it.isJsonObject }?.let { visit(it, depth + 1) }
+                        }
+                    }
+                }
+            }
+            visit(root.get("data"), 0)
+            // A few list responses expose entities directly at the envelope level.
+            visit(root.get("entities"), 0)
+            return result.values.toList()
+        }
+
+        /** Detail endpoints sometimes omit the entity discriminator; normalize only this known object. */
+        internal fun detailTarget(body: JsonObject, seed: PublishTarget): PublishTarget? {
+            flattenTargets(body).firstOrNull { it.type == seed.type && it.id == seed.id }?.let { return it }
+            val data = body.get("data")?.takeIf { it.isJsonObject }?.asJsonObject?.deepCopy() ?: return null
+            if (text(data, "entityType").isNullOrBlank()) data.addProperty("entityType", when (seed.type) {
+                "tag" -> "topic"
+                "product_phone" -> "product"
+                else -> return null
+            })
+            if (text(data, "id").isNullOrBlank()) data.addProperty("id", seed.id)
+            if (text(data, "title").isNullOrBlank()) data.addProperty("title", seed.title)
+            return PublishTarget.fromJson(data)?.takeIf { it.type == seed.type && it.id == seed.id }
+        }
+
+        private fun text(obj: JsonObject, key: String): String? = obj.get(key)
+            ?.takeIf { it.isJsonPrimitive }?.asString
+
+        /** Official Result.isSuccess is status == null || status == 1; status 0 is NOT success. */
+        internal fun checkedBody(response: Response<JsonObject>): JsonObject {
+            if (!response.isSuccessful) throw PickerFailure("服务器检查失败（HTTP ${response.code()}），已保留原选择。")
+            val body = response.body() ?: throw PickerFailure("服务器返回为空，请重试。")
+            val errorFields = listOf("error", "errorCode")
+            val messageStatusFields = listOf("messageStatus", "message_status")
+            val message = (text(body, "message") ?: text(body, "errorMessage"))
+                ?.replace(Regex("<[^>]*>"), "")?.take(300)?.takeIf { it.isNotBlank() }
+            fun invalidField(key: String, accepted: Set<String>): Boolean {
+                val element = body.get(key) ?: return false
+                if (element.isJsonNull) return false
+                return !element.isJsonPrimitive || text(body, key) !in accepted
+            }
+            val failed = invalidField("status", setOf("1")) ||
+                errorFields.any { invalidField(it, setOf("", "0", "false")) } ||
+                messageStatusFields.any { invalidField(it, setOf("", "0", "1")) }
+            if (failed) throw PickerFailure(message ?: "服务器未允许此操作（可能需要验证码、绑定手机或申请权限），请在官方客户端处理后重试。")
+            // data is an entity (which may legitimately have status=0), NOT another Result.
+            return body
+        }
+    }
+}

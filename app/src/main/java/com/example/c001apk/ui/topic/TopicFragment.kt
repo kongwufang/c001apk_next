@@ -67,22 +67,25 @@ class TopicFragment : BasePagerFragment() {
     override fun initFab() {
         super.initFab()
         fab.setOnClickListener {
-            // 机型页可以发动态，也可以发表点评（type=rating）
+            val types = mutableListOf("createFeed", "createArticle")
+            val labels = mutableListOf("发布动态", "发布图文")
             if (viewModel.type == "product" && !viewModel.ratingItemInfo.isNullOrEmpty()) {
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("发布")
-                    .setItems(arrayOf("发布动态", "发表点评")) { _, which ->
-                        startReply(if (which == 0) "createFeed" else "rating")
-                    }
-                    .show()
-            } else
-                startReply("createFeed")
+                types.add("rating")
+                labels.add("发表点评")
+            }
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("发布")
+                .setItems(labels.toTypedArray()) { _, which -> startReply(types[which]) }
+                .show()
         }
     }
 
     private fun startReply(type: String) {
-        val intent = Intent(requireContext(), ReplyActivity::class.java)
+        val article = type == "createArticle"
+        val intent = Intent(requireContext(), if (article)
+            com.example.c001apk.ui.article.ArticlePublishActivity::class.java else ReplyActivity::class.java)
         intent.putExtra("type", type)
+        intent.putExtra("targetTitle", viewModel.title)
         intent.putExtra(
             "targetType",
             if (viewModel.type == "topic") "tag" else "product_phone"
@@ -94,7 +97,7 @@ class TopicFragment : BasePagerFragment() {
             intent.putExtra("ratingTarget", viewModel.title)
             intent.putExtra("ratingItems", Gson().toJson(viewModel.ratingItemInfo))
         }
-        TransitionAnim.startActivity(requireContext(), intent, sheet = true)
+        TransitionAnim.startActivity(requireContext(), intent, sheet = !article)
     }
 
     override fun onTabReselectedExtra() {

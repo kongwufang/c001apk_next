@@ -46,6 +46,10 @@ import com.example.c001apk.databinding.ItemCaptchaBinding
 import com.example.c001apk.logic.model.HomeFeedResponse
 import com.example.c001apk.logic.model.OSSUploadPrepareModel
 import com.example.c001apk.ui.base.BaseActivity
+import com.example.c001apk.ui.publish.PublishDestination
+import com.example.c001apk.ui.publish.PublishTarget
+import com.example.c001apk.ui.publish.PublishTargetPicker
+import com.example.c001apk.ui.publish.PublishTopics
 import com.example.c001apk.ui.feed.reply.attopic.AtTopicActivity
 import com.example.c001apk.ui.feed.reply.emoji.EmojiPanelBinder
 import com.example.c001apk.util.emoji.EmojiPackStore
@@ -122,6 +126,11 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
     private var dialog: AlertDialog? = null
     private lateinit var atTopicResultLauncher: ActivityResultLauncher<Intent>
     private var isFromAt = false
+    private var restoringEditor = false
+    private var pickingTopic = false
+    private var checkingDestination = false
+    private var destinationApproved = false
+    private var targetPicker: PublishTargetPicker? = null
 
     // 发表点评（type=rating）：product/detail 下发的评分子项
     private val ratingItems by lazy {
@@ -136,6 +145,9 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        restoringEditor = savedInstanceState != null
+        pickingTopic = savedInstanceState?.getBoolean("pickingTopic") ?: false
+        isFromAt = savedInstanceState?.getBoolean("isFromAt") ?: false
         viewModel.type = type
         viewModel.rid = rid
 
@@ -146,6 +158,13 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
         initObserve()
         initPhotoPick()
         initAtUser()
+        if (type == "createFeed") {
+            val seed = if (targetType in listOf("tag", "product_phone", "apk") && !targetId.isNullOrBlank())
+                PublishDestination(PublishTarget(targetType!!, targetId!!, title ?: intent.getStringExtra("targetTitle") ?: targetId!!))
+                else PublishDestination()
+            binding.publishTargetRow.isVisible = true
+            targetPicker = PublishTargetPicker(this, binding.publishTargetRow, seed, savedInstanceState)
+        }
 
     }
 
@@ -154,17 +173,36 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
             registerForActivityResult(ActivityResultContracts.StartActivityForResult())
             { result: ActivityResult ->
                 if (result.resultCode == RESULT_OK) {
-                    val list = result.data?.getStringExtra("data")
-                    if (isFromAt) {
+                    val value = result.data?.getStringExtra("data") ?: return@registerForActivityResult
+                    if (pickingTopic) {
+                        runCatching {
+                            val edit = binding.editText
+                            val start = edit.selectionStart.coerceIn(0, edit.length())
+                            val end = edit.selectionEnd.coerceIn(start, edit.length())
+                            val (updated, cursor) = PublishTopics.insertText(edit.text.toString(),
+                                start, end, value.trim().trim('#'))
+                            edit.editableText.replace(start, end, updated.substring(start, cursor))
+                            edit.setSelection(cursor)
+                        }.onFailure { makeToast(it.message ?: "无法添加话题") }
+                    } else if (isFromAt) {
                         isFromAt = false
-                        with(binding.editText.selectionStart) {
-                            binding.editText.editableText.replace(this - 1, this, list)
-                        }
+                        val end = binding.editText.selectionStart.coerceAtLeast(1)
+                        binding.editText.editableText.replace(end - 1, end, value)
                     } else {
-                        binding.editText.editableText.append(list)
+                        val edit = binding.editText
+                        val start = edit.selectionStart.coerceIn(0, edit.length())
+                        val end = edit.selectionEnd.coerceIn(start, edit.length())
+                        edit.editableText.replace(start, end, value)
                     }
                 }
             }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        targetPicker?.saveState(outState)
+        outState.putBoolean("pickingTopic", pickingTopic)
+        outState.putBoolean("isFromAt", isFromAt)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -440,8 +478,8 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
         if (type != "createFeed" && !username.isNullOrEmpty())
             binding.editText.hint = "回复: $username"
         binding.publish.isClickable = false
-        title?.let {
-            binding.editText.editableText.append("#${title}# ")
+        if (!restoringEditor) title?.let {
+            binding.editText.editableText.append("#${it}# ")
         }
         if (type == "rating") {
             // 机型点评：评分面板占住主区域，输入框只写正文
@@ -724,6 +762,19 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
                 ViewCompat.performHapticFeedback(view, HapticFeedbackConstantsCompat.CONFIRM)
 
             R.id.publish -> {
+                if (type == "createFeed" && !destinationApproved) {
+                    if (checkingDestination) return
+                    checkingDestination = true
+                    lifecycleScope.launch {
+                        try {
+                            if (targetPicker?.validateForPublish() != false) {
+                                destinationApproved = true
+                                try { onClick(binding.publish) } finally { destinationApproved = false }
+                            }
+                        } finally { checkingDestination = false }
+                    }
+                    return
+                }
                 if (type == "createFeed") {
                     viewModel.replyAndFeedData["id"] = ""
                     viewModel.replyAndFeedData["message"] = binding.editText.text.toString()
@@ -734,14 +785,7 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
                     viewModel.replyAndFeedData["publish_status"] =
                         if (binding.checkBox.isChecked) "1" else "0"
 
-                    targetType?.let {
-                        if (it == "apk")
-                            viewModel.replyAndFeedData["type"] = "comment"
-                        viewModel.replyAndFeedData["targetType"] = it
-                    }
-                    targetId?.let {
-                        viewModel.replyAndFeedData["targetId"] = it
-                    }
+                    targetPicker?.destination?.applyTo(viewModel.replyAndFeedData)
 
                     if (uriList.isNotEmpty()) {
                         viewModel.onPostOSSUploadPrepare(imageList)
@@ -822,6 +866,7 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
     }
 
     private fun launchAtTopic(type: String) {
+        pickingTopic = type == "topic"
         val intent = Intent(this, AtTopicActivity::class.java)
         intent.putExtra("type", type)
         val options = TransitionAnim.enterOptionsCompat(this)

@@ -40,6 +40,10 @@ import com.example.c001apk.BuildConfig
 import com.example.c001apk.MyApplication
 import com.example.c001apk.R
 import com.example.c001apk.databinding.ActivityArticlePublishBinding
+import com.example.c001apk.ui.publish.PublishDestination
+import com.example.c001apk.ui.publish.PublishTarget
+import com.example.c001apk.ui.publish.PublishTargetPicker
+import com.example.c001apk.ui.publish.PublishTopics
 import com.example.c001apk.ui.base.BaseActivity
 import com.example.c001apk.ui.feed.reply.attopic.AtTopicActivity
 import com.example.c001apk.ui.feed.reply.emoji.EmojiPanelBinder
@@ -89,6 +93,9 @@ class ArticlePublishActivity : BaseActivity<ActivityArticlePublishBinding>(),
 
     /** 刚敲下「@」就跳去选人：回来要把这个「@」替换掉，而不是追在它后面 */
     private var isFromAt = false
+    private var pickingTopic = false
+    private var checkingDestination = false
+    private lateinit var targetPicker: PublishTargetPicker
 
     private var coverUri: Uri? = null
     private var coverMd5Byte: ByteArray? = null
@@ -110,6 +117,14 @@ class ArticlePublishActivity : BaseActivity<ActivityArticlePublishBinding>(),
             insets
         }
 
+        pickingTopic = savedInstanceState?.getBoolean("pickingTopic") ?: false
+        isFromAt = savedInstanceState?.getBoolean("isFromAt") ?: false
+        val targetType = intent.getStringExtra("targetType")
+        val targetId = intent.getStringExtra("targetId")
+        val seed = if (targetType in listOf("tag", "product_phone", "apk") && !targetId.isNullOrBlank())
+            PublishDestination(PublishTarget(targetType!!, targetId!!, intent.getStringExtra("targetTitle") ?: intent.getStringExtra("title") ?: targetId!!))
+            else PublishDestination()
+        targetPicker = PublishTargetPicker(this, binding.publishTargetRow, seed, savedInstanceState)
         initLauncher()
         initView()
         initEditText()
@@ -206,7 +221,16 @@ class ArticlePublishActivity : BaseActivity<ActivityArticlePublishBinding>(),
             if (result.resultCode != RESULT_OK) return@registerForActivityResult
             val text = result.data?.getStringExtra("data") ?: return@registerForActivityResult
             val edit = binding.articleBody
-            if (isFromAt) {
+            if (pickingTopic) {
+                runCatching {
+                    val start = edit.selectionStart.coerceIn(0, edit.length())
+                    val end = edit.selectionEnd.coerceIn(start, edit.length())
+                    val (updated, cursor) = PublishTopics.insertText(edit.text.toString(), start, end, text.trim().trim('#'))
+                    // Replace only the selection: rebuilding Editable would lose article image spans.
+                    edit.editableText.replace(start, end, updated.substring(start, cursor))
+                    edit.setSelection(cursor)
+                }.onFailure { makeToast(it.message ?: "无法添加话题") }
+            } else if (isFromAt) {
                 // 敲「@」跳过去的：把光标前那个「@」换成选中的结果
                 isFromAt = false
                 val end = edit.selectionStart.coerceAtLeast(1)
@@ -224,6 +248,7 @@ class ArticlePublishActivity : BaseActivity<ActivityArticlePublishBinding>(),
     }
 
     private fun launchAtTopic(type: String) {
+        pickingTopic = type == "topic"
         atTopicResultLauncher.launch(
             Intent(this, AtTopicActivity::class.java).putExtra("type", type),
             TransitionAnim.enterOptionsCompat(this)
@@ -603,7 +628,24 @@ class ArticlePublishActivity : BaseActivity<ActivityArticlePublishBinding>(),
         )
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        targetPicker.saveState(outState)
+        outState.putBoolean("pickingTopic", pickingTopic)
+        outState.putBoolean("isFromAt", isFromAt)
+        super.onSaveInstanceState(outState)
+    }
+
     private fun publish() {
+        if (checkingDestination) return
+        checkingDestination = true
+        lifecycleScope.launch {
+            try {
+                if (targetPicker.validateForPublish()) submitArticle()
+            } finally { checkingDestination = false }
+        }
+    }
+
+    private fun submitArticle() {
         val title = binding.articleTitle.text.toString().trim()
         if (title.isEmpty()) {
             makeToast("请输入标题")
@@ -636,6 +678,7 @@ class ArticlePublishActivity : BaseActivity<ActivityArticlePublishBinding>(),
             put("pic", "")
         }
 
+        targetPicker.destination.applyTo(viewModel.feedData)
         viewModel.onPostOSSUploadPrepare(uploadFiles)
         showDialog()
     }
