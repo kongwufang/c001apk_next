@@ -39,21 +39,6 @@ class UserPagerFragment : BasePagerFragment() {
     private val viewModel by viewModels<UserViewModel>(ownerProducer = { requireActivity() })
     private lateinit var userBinding: BaseViewUserBinding
     private var menuBlock: MenuItem? = null
-    private var menuShareLaunch: com.example.c001apk.util.MenuShareLaunch? = null
-
-    private fun shareAfterMenuDismiss(text: String) {
-        menuShareLaunch?.cancel()
-        menuShareLaunch = com.example.c001apk.util.MenuShareLaunch(binding.toolBar, viewLifecycleOwner) {
-            menuShareLaunch = null
-            context?.let { IntentUtil.shareText(it, text) }
-        }.also { it.start() }
-    }
-
-    override fun onDestroyView() {
-        menuShareLaunch?.cancel()
-        menuShareLaunch = null
-        super.onDestroyView()
-    }
 
     /** 签名当前是不是展开态（折叠时只留 2 行） */
     private var bioExpanded = false
@@ -294,7 +279,6 @@ class UserPagerFragment : BasePagerFragment() {
 
         binding.toolBar.apply {
             inflateMenu(R.menu.user_menu)
-            com.example.c001apk.util.ShareContentProbe.addTo(menu)
             menuBlock = menu?.findItem(R.id.block)
             menuBlock?.title = getMenuTitle(menuBlock?.title)
             // 自己的主页：不能拉黑 / 举报自己
@@ -317,11 +301,6 @@ class UserPagerFragment : BasePagerFragment() {
 
             setOnMenuItemClickListener {
                 when (it.itemId) {
-                    R.id.shareProbeOfficial, R.id.shareProbeLegacy, R.id.shareProbePlain -> {
-                        com.example.c001apk.util.ShareContentProbe.content(it.itemId, viewModel.uid)?.let { text ->
-                            shareAfterMenuDismiss(text)
-                        }
-                    }
                     R.id.check -> {
                         val data = viewModel.userData
                         MaterialAlertDialogBuilder(requireContext()).apply {
@@ -373,7 +352,7 @@ class UserPagerFragment : BasePagerFragment() {
 
                     R.id.share -> {
                         CoolapkLinks.user(viewModel.uid)?.let { url ->
-                            shareAfterMenuDismiss(url)
+                            IntentUtil.shareText(requireContext(), url)
                         }
                     }
 
