@@ -350,11 +350,12 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
     private fun initData() {
         if (viewModel.isInit) {
             viewModel.isInit = false
-            refreshData()
+            refreshData(refreshDetail = false)
         }
     }
 
-    private fun refreshData() {
+    private fun refreshData(refreshDetail: Boolean = true) {
+        if (refreshDetail && !viewModel.isOffline) viewModel.fetchFeedData()
         firstVisibleItemPosition = 0
         lastVisibleItemPosition = 0
         viewModel.firstItem = null

@@ -57,7 +57,7 @@ class NetworkRepo @Inject constructor(
     suspend fun preRecommend(id: String, account: MessageAccount) = fire {
         val call = synchronized(PrefManager) {
             check(account.isCurrent()) { "账号已变更，请刷新后重试" }
-            apiService.preRecommend(id)
+            apiService.preRecommend(id).also { it.request() }
         }
         Result.success(call.await())
     }
