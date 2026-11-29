@@ -23,6 +23,7 @@ import com.example.c001apk.logic.model.LoadUrlResponse
 import com.example.c001apk.logic.model.MessageResponse
 import com.example.c001apk.logic.model.OSSUploadPrepareResponse
 import com.example.c001apk.logic.model.PostReplyResponse
+import com.example.c001apk.logic.model.PreRecommendResponse
 import com.example.c001apk.logic.model.ProfileEditResponse
 import com.example.c001apk.logic.model.SearchHotResponse
 import com.example.c001apk.logic.model.SearchSuggestResponse
@@ -62,6 +63,12 @@ interface ApiService {
         @Query("id") id: String,
         @Query("rid") rid: String?
     ): Call<FeedContentResponse>
+
+    @FormUrlEncoded
+    @POST("/v6/feed/preRecommend")
+    fun preRecommend(
+        @Field("id") id: String,
+    ): Call<PreRecommendResponse>
 
     /**
      * 视频播放地址解析。`params` 必须是 `media_info.requestParams` 里的**单个档位对象**原文

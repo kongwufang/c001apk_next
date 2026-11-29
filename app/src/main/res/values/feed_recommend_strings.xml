@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="feed_recommend_headline">推荐上头条</string>
+    <string name="feed_recommend_confirm_message">确定要推荐此动态上头条么？推荐成功将有经验奖励</string>
+    <string name="feed_recommend_confirm">确认推荐</string>
+    <string name="feed_recommend_unavailable">帖子状态已改变，请刷新后重试</string>
+</resources>

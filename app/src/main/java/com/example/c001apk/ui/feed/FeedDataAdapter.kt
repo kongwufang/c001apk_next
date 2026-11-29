@@ -25,6 +25,8 @@ class FeedDataAdapter(
     feedDataList: List<HomeFeedResponse.Data>?,
     articleList: List<FeedArticleContentBean.Data>?,
     header: HomeFeedResponse.Data? = null,
+    private val canRecommend: () -> Boolean = { false },
+    private val onRecommend: () -> Unit = {},
 ) :
     RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -265,6 +267,20 @@ class FeedDataAdapter(
         else 0
     }
 
+    fun notifyRecommendChanged() {
+        if (itemCount > 0) notifyItemChanged(if (header != null) itemCount - 1 else 0, RECOMMEND_PAYLOAD)
+    }
+
+    private fun bindRecommend(holder: RecyclerView.ViewHolder) {
+        val button = when (holder) {
+            is FeedViewHolder -> holder.binding.recommendFeed
+            is ArticleActionViewHolder -> holder.binding.recommendFeed
+            else -> return
+        }
+        button.visibility = if (canRecommend()) View.VISIBLE else View.GONE
+        button.setOnClickListener { if (canRecommend()) onRecommend() }
+    }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (holder) {
             is ArticleHeaderViewHolder -> holder.bind(header)
@@ -274,6 +290,7 @@ class FeedDataAdapter(
             is ImageViewHolder -> holder.bind(articleList?.getOrNull(position - headerOffset))
             is ShareUrlViewHolder -> holder.bind(articleList?.getOrNull(position - headerOffset))
         }
+        bindRecommend(holder)
     }
 
     override fun onBindViewHolder(
@@ -284,7 +301,11 @@ class FeedDataAdapter(
         if (payloads.isEmpty()) {
             onBindViewHolder(holder, position)
         } else {
-            if (payloads[0] == true) {
+            if (payloads.contains(RECOMMEND_PAYLOAD)) {
+                bindRecommend(holder)
+                if (payloads.all { it == RECOMMEND_PAYLOAD }) return
+            }
+            if (payloads.contains(true)) {
                 // 关注状态回填：动态在内容卡上，图文在头部作者行上
                 if (holder is ArticleHeaderViewHolder) {
                     holder.bind(header)
@@ -312,6 +333,10 @@ class FeedDataAdapter(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val RECOMMEND_PAYLOAD = "feed_recommend_state"
     }
 
     override fun getItemViewType(position: Int): Int {

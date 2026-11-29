@@ -261,7 +261,27 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
         IntentUtil.shareText(ctx, url)
     }
 
+    private fun confirmRecommend() {
+        if (!viewModel.canRecommend()) return
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.feed_recommend_headline)
+            .setMessage(R.string.feed_recommend_confirm_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.feed_recommend_confirm) { _, _ ->
+                if (viewModel.canRecommend()) viewModel.recommendFeed()
+                else requireContext().makeToast(getString(R.string.feed_recommend_unavailable))
+            }.show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::feedDataAdapter.isInitialized) feedDataAdapter.notifyRecommendChanged()
+    }
+
     private fun initObserve() {
+        viewModel.recommendState.observe(viewLifecycleOwner) { event ->
+            event.getContentIfNotHandledOrReturnNull()?.let { feedDataAdapter.notifyRecommendChanged() }
+        }
         viewModel.feedDataUpdateState.observe(viewLifecycleOwner) { event ->
             event.getContentIfNotHandledOrReturnNull()?.let {
                 // 详情回来了：首屏那批是列表项直出的，adapter 还持有预览 list 的引用，必须换掉
@@ -370,7 +390,9 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
             ItemClickListener(),
             viewModel.feedDataList,
             viewModel.articleList,
-            viewModel.articleHeader
+            viewModel.articleHeader,
+            canRecommend = { viewModel.canRecommend() },
+            onRecommend = { confirmRecommend() }
         )
         feedReplyAdapter = FeedReplyAdapter(ItemClickListener())
         feedFixAdapter =
