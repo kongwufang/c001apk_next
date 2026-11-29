@@ -20,7 +20,7 @@ object GitHubProfile {
 
     /** 独立客户端：请求发往 GitHub，不该挂酷安的 Cookie / 签名 / 日志拦截器 */
     private val client by lazy {
-        NetworkHealth.clientBuilder()
+        okhttp3.OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .build()

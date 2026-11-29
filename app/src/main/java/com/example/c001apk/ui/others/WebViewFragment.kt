@@ -18,7 +18,6 @@ import android.webkit.WebView
 import androidx.fragment.app.Fragment
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
-import com.example.c001apk.util.NetworkHealthWebViewClient
 import com.example.c001apk.util.PrefManager
 import com.example.c001apk.util.SslErrorPrompter
 import java.net.URISyntaxException
@@ -102,7 +101,7 @@ class WebViewFragment : Fragment() {
             setAcceptThirdPartyCookies(webView, true)
             applyCoolapkCookies(url)
         }
-        webView.webViewClient = object : NetworkHealthWebViewClient() {
+        webView.webViewClient = object : android.webkit.WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 if (url != null) applyCoolapkCookies(url)
@@ -120,7 +119,6 @@ class WebViewFragment : Fragment() {
                     java.security.cert.CertificateException(it.toString())
                 })
                 handler?.cancel()
-                reportRejectedSslError(error)
             }
 
             override fun shouldOverrideUrlLoading(

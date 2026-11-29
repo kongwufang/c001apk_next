@@ -22,7 +22,7 @@ import okhttp3.Response
 /** Isolated upstream client: no Coolapk cookies, account headers, cloud API, or request body logging. */
 internal object LocalDuidClient {
     private val client by lazy {
-        SslVerify.apply(NetworkHealth.clientBuilder())
+        SslVerify.apply(okhttp3.OkHttpClient.Builder())
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

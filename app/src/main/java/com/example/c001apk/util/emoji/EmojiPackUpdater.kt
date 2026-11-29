@@ -1,6 +1,5 @@
 package com.example.c001apk.util.emoji
 
-import com.example.c001apk.util.NetworkHealth
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -50,7 +49,7 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = mutableState.asStateFlow()
-    private val client = NetworkHealth.clientBuilder()
+    private val client = okhttp3.OkHttpClient.Builder()
         .callTimeout(30, TimeUnit.SECONDS)
         .build()
     private val gate = Mutex()
