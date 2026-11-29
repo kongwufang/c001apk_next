@@ -24,6 +24,17 @@ class PublishTargetPickerTest {
         }
     }
 
+    @Test fun permissionRequiresEmptyDataNotJustSuccessfulEnvelope() {
+        listOf("{}", "{\"status\":1,\"data\":null}", "{\"status\":1,\"data\":\"\"}").forEach {
+            PublishTargetPicker.checkedPermission(Response.success(json(it)))
+        }
+        listOf("\"当前话题禁止发布\"", "\" \"", "false", "0", "{}", "[]").forEach {
+            assertThrows(Exception::class.java) {
+                PublishTargetPicker.checkedPermission(Response.success(json("{\"status\":1,\"data\":$it}")))
+            }
+        }
+    }
+
     @Test fun officialResultAcceptsAbsentNullOrOneStatusButNotZero() {
         listOf("{}", "{\"status\":null}", "{\"status\":1}", "{\"status\":\"1\"}").forEach { value ->
             val body = json(value)

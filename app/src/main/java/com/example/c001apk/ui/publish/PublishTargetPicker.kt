@@ -593,12 +593,12 @@ class PublishTargetPicker(
         requireAccount()
         val target = value.target ?: return
         if (target.type == "tag") {
-            checkedBody(api.checkTopic(target.title))
+            checkedPermission(api.checkTopic(target.title))
             requireAccount()
         }
         value.subTab?.let {
             requireAccount()
-            checkedBody(api.checkSubTab(if (target.type == "tag") "feed_tag" else target.type,
+            checkedPermission(api.checkSubTab(if (target.type == "tag") "feed_tag" else target.type,
                 target.id, it.id, it.title))
             requireAccount()
         }
@@ -810,6 +810,18 @@ class PublishTargetPicker(
 
         private fun text(obj: JsonObject, key: String): String? = obj.get(key)
             ?.takeIf { it.isJsonPrimitive }?.asString
+
+        /** Permission APIs return empty data to permit, or a nonempty denial string. */
+        internal fun checkedPermission(response: Response<JsonObject>) {
+            val body = checkedBody(response)
+            val data = body.get("data") ?: return
+            if (data.isJsonNull) return
+            if (!data.isJsonPrimitive || !data.asJsonPrimitive.isString) {
+                throw PickerFailure("发布权限返回格式异常，已保留原选择。")
+            }
+            val denial = data.asString
+            if (denial.isNotEmpty()) throw PickerFailure(denial.replace(Regex("<[^>]*>"), "").take(300))
+        }
 
         /** Official Result.isSuccess is status == null || status == 1; status 0 is NOT success. */
         internal fun checkedBody(response: Response<JsonObject>): JsonObject {
