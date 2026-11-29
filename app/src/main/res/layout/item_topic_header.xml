@@ -116,7 +116,7 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/followBtn"
         android:layout_width="wrap_content"
-        android:layout_height="32dp"
+        android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:layout_marginStart="8dp"
         android:insetTop="0dp"
@@ -124,8 +124,6 @@
         android:minWidth="76dp"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
-        android:text="关注"
-        android:textSize="13sp"
-        app:cornerRadius="16dp" />
+        android:text="关注" />
 </LinearLayout>
 

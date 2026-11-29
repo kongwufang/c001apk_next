@@ -103,11 +103,12 @@ class ProductSortHeaderAdapter(
                 ).apply {
                     id = View.generateViewId()
                     text = label
-                    textSize = 12f
+                    // Keep Expressive's stateful label colors: a generic TextAppearance
+                    // replaces the checked foreground and can make selected text disappear.
                     isAllCaps = false
                     minWidth = 0
                     minimumWidth = 0
-                    minHeight = 0
+                    minHeight = (48 * resources.displayMetrics.density).toInt()
                     if (isSearch) {
                         layoutParams = LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f

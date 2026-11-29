@@ -38,7 +38,7 @@ object ApkDownloader {
      * （CDN 证书链不保证锚定在内置 CA 库上，套严格校验容易在握手阶段挂掉）。
      */
     private val client by lazy {
-        val builder = NetworkHealth.clientBuilder()
+        val builder = okhttp3.OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
         if (PrefManager.isSslDebug) SslVerify.applyDebug(builder).build() else builder.build()

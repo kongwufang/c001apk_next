@@ -83,7 +83,7 @@
 
         <TextView
             android:id="@+id/follow"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.C001apk.ActionLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="0dp"
@@ -413,6 +413,17 @@
                 app:targetRow="@{data.targetRow}" />
 
         </HorizontalScrollView>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/recommendFeed"
+            style="@style/Widget.Material3Expressive.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/feed_recommend_headline"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/dyhLayout" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 

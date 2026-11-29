@@ -165,19 +165,19 @@
 
             <TextView
                 android:id="@+id/messageTitle"
+                android:textAppearance="@style/TextAppearance.C001apk.Section"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:lineSpacingMultiplier="1.3"
                 android:text="@{data.messageTitle}"
-                android:textSize="16sp"
-                android:textStyle="bold"
                 android:visibility="@{data.messageTitle == null || data.messageTitle.isEmpty ? View.GONE : View.VISIBLE}"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/avatar" />
 
             <com.example.c001apk.view.LinkTextView
                 android:id="@+id/message"
+                android:textAppearance="@style/TextAppearance.C001apk.Body"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -187,7 +187,6 @@
                 android:lineSpacingMultiplier="1.2"
                 android:maxLines="5"
                 android:text="@{data.message}"
-                android:textSize="16sp"
                 android:visibility="@{data.message == null || data.message.isEmpty ? View.GONE : View.VISIBLE}"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/messageTitle" />

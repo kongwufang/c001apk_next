@@ -16,6 +16,8 @@ import com.example.c001apk.logic.repository.NetworkRepo
 import com.example.c001apk.logic.repository.OfflineCacheRepo
 import com.example.c001apk.ui.base.BaseAppViewModel
 import com.example.c001apk.util.Event
+import com.example.c001apk.util.MessageAccount
+import kotlinx.coroutines.CancellationException
 import com.google.gson.Gson
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -117,6 +119,77 @@ class FeedViewModel @AssistedInject constructor(
 
     /** 收藏回写（见 [onFavoriteChanged]）：要整条重绑，不能混进 feedUserState 的 payload 分支 */
     val feedFavState = MutableLiveData<Event<Boolean>>()
+
+    /** 只通知 UI 重算 canRecommend()/重绑互动栏；事件值不代表请求成功。 */
+    val recommendState = MutableLiveData<Event<Boolean>>()
+    private val recommendLock = Any()
+    @Volatile
+    var recommending: Boolean = false
+        private set
+    private var detailGeneration = 0L
+    private var detailFetching = false
+    private var recommendDetailReady = false
+    private var recommendAccount: MessageAccount? = null
+    private var recommendData: HomeFeedResponse.Data? = null
+    private var awaitingRecommendReconcile = false
+
+    /** 只信在线详情本次拉取的数据，handleFeedData/列表预览/离线存档不能授权。 */
+    fun canRecommend(): Boolean = synchronized(recommendLock) {
+        !recommending && !detailFetching && !awaitingRecommendReconcile &&
+            recommendDetailReady && !isPreview && id.isNotBlank() &&
+            recommendAccount?.isCurrent() == true &&
+            FeedRecommendPolicy.shouldShow(recommendData, loggedIn = true, offline = isOffline)
+    }
+
+    /** id 固定为本详情的 assisted id，绝不接收 adapter/client 传来的任意 fid。 */
+    fun recommendFeed() {
+        val account = synchronized(recommendLock) {
+            if (!canRecommend()) return
+            val current = MessageAccount.current() ?: return
+            if (current != recommendAccount) return
+            recommending = true // 同步置位，双击不能在 launch 调度前穿过守卫
+            recommendState.postValue(Event(true))
+            current
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (!account.isCurrent()) return@launch
+                networkRepo.preRecommend(id, account).collect { result ->
+                    if (!account.isCurrent()) return@collect
+                    val response = result.getOrNull()
+                    if (response?.isSuccess() == true) {
+                        synchronized(recommendLock) {
+                            awaitingRecommendReconcile = true
+                            recommendDetailReady = false
+                        }
+                        toastText.postValue(Event(
+                            response.data?.takeIf { it.isNotBlank() }
+                                ?: response.message?.takeIf { it.isNotBlank() }
+                                ?: "推荐成功"
+                        ))
+                        // 不修改资格字段；只有之后的完整详情才能重新决定是否展示。
+                        fetchFeedData()
+                    } else {
+                        toastText.postValue(Event(
+                            response?.message?.takeIf { it.isNotBlank() }
+                                ?: response?.data?.takeIf { it.isNotBlank() }
+                                ?: if (response != null) "推荐未成功，请稍后重试"
+                                else ApiError.textOf(result.exceptionOrNull())
+                        ))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (account.isCurrent()) toastText.postValue(Event("推荐失败，请稍后重试"))
+            } finally {
+                synchronized(recommendLock) {
+                    recommending = false
+                    recommendState.postValue(Event(true))
+                }
+            }
+        }
+    }
 
     fun onFollowUnFollow(url: String, uid: String, followAuthor: Int) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -363,34 +436,68 @@ class FeedViewModel @AssistedInject constructor(
     }
 
     fun fetchFeedData() {
+        // 一开始即撤销旧资格；成功后的 reconciliation 失败也不能复用旧 flags。
+        val account = MessageAccount.current()
+        val request = synchronized(recommendLock) {
+            recommendDetailReady = false
+            detailFetching = !isOffline
+            recommendState.postValue(Event(true))
+            ++detailGeneration
+        }
         if (isOffline) {
-            viewModelScope.launch(Dispatchers.IO) { loadOffline() }
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    loadOffline()
+                } finally {
+                    recommendState.postValue(Event(true))
+                }
+            }
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            networkRepo.getFeedContent(id, frid)
-                .collect { result ->
-                    // 这一支**不动** isRefreshing / isLoadMore：它俩是评论分页的标志，详情请求跟分页
-                    // 没关系。而详情和评论首屏是并发发的（列表项直出首屏那条路径），详情回来顺手把
-                    // 标志清掉，评论请求就会判到自己"既不是刷新也不是加载更多"整批丢掉；预取那类
-                    // 守卫也会误判成"没人在请求"而重复发一页
-                    val feed = result.getOrNull()
-                    if (feed != null) {
-                        if (feed.message != null) {
-                            activityState.postValue(LoadingState.LoadingError(feed.message))
+            try {
+                networkRepo.getFeedContent(id, frid).collect { result ->
+                    synchronized(recommendLock) {
+                        // 新一轮刷新或切号后，旧详情不能再回填旧账号资格/覆盖新详情。
+                        if (request != detailGeneration || account != MessageAccount.current())
                             return@collect
-                        } else if (feed.data != null) {
-                            feedData = feed.data
-                            isPreview = false
-                            handleFeedData()
-                            activityState.postValue(LoadingState.LoadingDone)
-                            feedDataUpdateState.postValue(Event(true))
+                        // 详情不改评论的 isRefreshing/isLoadMore；两者可并发。
+                        val feed = result.getOrNull()
+                        if (feed != null) {
+                            if (feed.message != null) {
+                                activityState.postValue(LoadingState.LoadingError(feed.message))
+                            } else if (feed.data != null &&
+                                (feed.status == null || feed.status == 1) &&
+                                (feed.error == null || feed.error == 0) &&
+                                (feed.messageStatus == null || feed.messageStatus in 0..1)
+                            ) {
+                                feedData = feed.data
+                                isPreview = false
+                                handleFeedData()
+                                recommendData = feed.data
+                                recommendAccount = account
+                                recommendDetailReady = true
+                                awaitingRecommendReconcile = false
+                                activityState.postValue(LoadingState.LoadingDone)
+                                feedDataUpdateState.postValue(Event(true))
+                                recommendState.postValue(Event(true))
+                            } else {
+                                activityState.postValue(LoadingState.LoadingError("读取动态详情失败"))
+                            }
+                        } else {
+                            activityState.postValue(LoadingState.LoadingFailed(ApiError.textOf(result.exceptionOrNull())))
+                            result.exceptionOrNull()?.printStackTrace()
                         }
-                    } else {
-                        activityState.postValue(LoadingState.LoadingFailed(ApiError.textOf(result.exceptionOrNull())))
-                        result.exceptionOrNull()?.printStackTrace()
                     }
                 }
+            } finally {
+                synchronized(recommendLock) {
+                    if (request == detailGeneration) {
+                        detailFetching = false
+                        recommendState.postValue(Event(true))
+                    }
+                }
+            }
         }
     }
 

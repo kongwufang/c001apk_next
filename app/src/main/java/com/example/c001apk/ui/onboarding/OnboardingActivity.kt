@@ -88,7 +88,7 @@ class OnboardingActivity : AppCompatActivity() {
         }
 
         stepLabel = TextView(this).apply {
-            textSize = 12f
+            setTextAppearance(R.style.TextAppearance_C001apk_Label)
             setTextColor(
                 MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
             )
@@ -96,7 +96,7 @@ class OnboardingActivity : AppCompatActivity() {
         root.addView(stepLabel)
 
         title = TextView(this).apply {
-            textSize = 26f
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineMedium)
             setTextColor(
                 MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface)
             )
@@ -105,7 +105,7 @@ class OnboardingActivity : AppCompatActivity() {
         root.addView(title)
 
         subtitle = TextView(this).apply {
-            textSize = 14f
+            setTextAppearance(R.style.TextAppearance_C001apk_Supporting)
             setTextColor(
                 MaterialColors.getColor(
                     this, com.google.android.material.R.attr.colorOnSurfaceVariant
@@ -130,12 +130,11 @@ class OnboardingActivity : AppCompatActivity() {
 
         primary = MaterialButton(this).apply {
             text = "快速开始"
-            textSize = 15f
             setOnClickListener { onPrimary() }
         }
         root.addView(
             primary,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(12)
             }
         )

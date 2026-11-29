@@ -222,6 +222,13 @@ data class HomeFeedResponse(
         val versionDate: String? = null,
         val downloadFrom: String? = null,
         val packageName: String? = null,
+
+        // 未下发不等于 0：列表预览/旧存档不能据此显示「推荐」。
+        @SerializedName("pre_recommend_self") val preRecommendSelf: Int? = null,
+        @SerializedName("is_pre_recommended") val isPreRecommended: Int? = null,
+        val recommend: Int? = null,
+        // 官方 getter 叫 getIsHeadlined，实际 JSON 键仍是 is_headline。
+        @SerializedName("is_headline") val isHeadline: Int? = null,
     ) : Parcelable {
 
         /**

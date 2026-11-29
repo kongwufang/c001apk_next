@@ -53,11 +53,11 @@ class MineFragment : BaseFragment<FragmentMineBinding>() {
     private val messageFirstAdapter by lazy { MessageFirstAdapter() }
     private val mineMenuAdapter by lazy { MineMenuAdapter() }
 
-    /**
-     * 侧栏卡片（公告 + 升级）2026-11-01
-     * 挂在宫格**下面** ✓ 没数据时高度 0 ✓ 不占位 ✓
-     */
-    private val sideCardAdapter by lazy {
+    // Only the update moves above the statistics; notices keep their original bottom slot.
+    private val updateCardAdapter by lazy { createSideCardAdapter(includeUpdate = true) }
+    private val sideCardAdapter by lazy { createSideCardAdapter(includeUpdate = false) }
+
+    private fun createSideCardAdapter(includeUpdate: Boolean) =
         SideCardAdapter(
             onOpenUrl = { url ->
                 UpdateChecker.openExternal(
@@ -68,8 +68,9 @@ class MineFragment : BaseFragment<FragmentMineBinding>() {
             onSkipVersion = { versionCode -> SelfUpdates.skip(versionCode) },
             onInstall = { versionCode -> SelfUpdates.install(requireActivity(), versionCode) },
             onNoticeDismissed = { /* PrefManager 已写 ✓ 这里不用做事 */ },
+            includeUpdate = includeUpdate,
+            includeNotices = !includeUpdate,
         )
-    }
     private lateinit var mLayoutManager: LinearLayoutManager
     private lateinit var sLayoutManager: StaggeredGridLayoutManager
     private val isPortrait by lazy {
@@ -97,11 +98,12 @@ class MineFragment : BaseFragment<FragmentMineBinding>() {
 
     private fun initView() {
         binding.recyclerView.apply {
-            adapter = ConcatAdapter(
+            adapter = sidebarContentAdapter(
                 HeaderAdapter(),
+                updateCardAdapter,
                 messageFirstAdapter,
                 mineMenuAdapter,
-                sideCardAdapter          // ★ 宫格下面那块空白 ✓ 2026-11-01
+                sideCardAdapter
             )
             layoutManager =
                 if (isPortrait) {
@@ -159,7 +161,7 @@ class MineFragment : BaseFragment<FragmentMineBinding>() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 SelfUpdates.state.collect { state ->
                     // A manual About check may find a release even when automatic checks are off.
-                    sideCardAdapter.setUpdate(if (PrefManager.isCheckUpdateStable) state else UpdateState.Idle)
+                    updateCardAdapter.setUpdate(if (PrefManager.isCheckUpdateStable) state else UpdateState.Idle)
                 }
             }
         }

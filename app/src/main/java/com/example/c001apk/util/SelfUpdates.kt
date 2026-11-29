@@ -92,7 +92,7 @@ internal object SelfUpdates : Application.ActivityLifecycleCallbacks {
     private var firstState: CompletableDeferred<UpdateState>? = null
     private var ready: AutoUpdateInfo? = null
     private val files = Mutex() // A cancelled writer must finish before newer files are touched.
-    private val client = NetworkHealth.clientBuilder()
+    private val client = okhttp3.OkHttpClient.Builder()
         .followRedirects(false)
         .callTimeout(12, TimeUnit.SECONDS)
         .addInterceptor(ServerCookieStore.interceptor())

@@ -14,10 +14,13 @@ import com.example.c001apk.logic.repository.RecentEmojiRepo
 import com.example.c001apk.util.Event
 import com.example.c001apk.util.ImageUtil
 import com.example.c001apk.util.MessageKit
+import com.example.c001apk.util.MessageAccount
 import com.example.c001apk.util.PrefManager
 import com.google.gson.Gson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -32,8 +35,8 @@ import javax.inject.Inject
  *
  * 会话有两种进入方式：
  * 1. 从会话列表点进来：已经有 ukey，直接拉历史；
- * 2. 从别人主页点「私信」进来：只有对方的 uid，**还没有会话**，此时列表是空的，
- *    发出第一条消息时服务端才隐式建立会话（`/v6/message/send?uid=`），发完再回头把 ukey 认领回来。
+ * 2. 从别人主页点「私信」进来：只有对方 uid，先分页查找已有会话，再拉历史；
+ *    确认没有会话后才显示新聊天的空列表，发送仍由服务端隐式建立会话。
  *
  * ## 乐观发送（2026-10-30 改）
  *
@@ -115,8 +118,65 @@ class MessageDetailViewModel @Inject constructor(
      */
     private val picUrlCache = HashMap<String, MessageKit.MessagePic>()
 
-    var ukey = ""
-    var uid = ""
+    @Volatile var ukey = ""
+    @Volatile var uid = ""
+
+    private var opened = false
+    private var openedAccount: MessageAccount? = null
+    private var launchUkey = ""
+    private var launchUid = ""
+    @Volatile private var requestVersion = 0L
+    private var historyJob: Job? = null
+    private var moreJob: Job? = null
+    private var readJob: Job? = null
+    private var historyReady: ReadRequest? = null
+
+    private data class ReadRequest(
+        val version: Long,
+        val account: MessageAccount,
+        val peer: String,
+        val ukey: String
+    )
+
+    private fun readRequest(): ReadRequest? {
+        val account = MessageAccount.current() ?: return null
+        if (opened && openedAccount != account) return null
+        return ReadRequest(requestVersion, account, uid, ukey)
+    }
+
+    private fun isCurrent(request: ReadRequest): Boolean =
+        request.version == requestVersion && request.account.isCurrent() &&
+            request.peer == uid && request.ukey == ukey
+
+    /** Called by Activity on every creation; retained state wins over the original empty key. */
+    fun openConversation(ukey: String, uid: String) {
+        val account = MessageAccount.current()
+        if (opened && openedAccount == account && launchUkey == ukey && launchUid == uid) {
+            if (historyJob?.isActive == true) return
+            if (historyReady?.let(::isCurrent) == true) markRead() else loadHistory()
+            return
+        }
+        requestVersion++
+        historyJob?.cancel()
+        moreJob?.cancel()
+        readJob?.cancel()
+        stopPolling()
+        if (opened) {
+            synchronized(items) { items.clear(); claimedIds.clear() }
+            picUrlCache.clear()
+            publish()
+        }
+        opened = true
+        openedAccount = account
+        launchUkey = ukey
+        launchUid = uid
+        this.ukey = ukey
+        this.uid = uid
+        historyReady = null
+        loadingMore = false
+        pollForbidden = false
+        loadHistory()
+    }
 
     /**
      * `/v6/message/chat` 的页码（从 1 开始）。
@@ -146,62 +206,96 @@ class MessageDetailViewModel @Inject constructor(
         chatData.postValue(synchronized(items) { items.toList() })
     }
 
-    /** 列表里当前所有「未确认」的项（发送中 / 失败），`loadHistory` 要保住它们 */
-    private fun pendingItems(): List<ChatItem> =
-        synchronized(items) { items.filter { it.isPending } }
-
     // ---------------------------------------------------------------- 加载历史
 
-    /** 拉当前会话的历史记录。没有 ukey（还没说过话）时直接给空列表 */
+    /** Resolve UID-only entries before loading history. Duplicate in-flight loads are coalesced. */
     fun loadHistory() {
-        // 重新拉第一页 ⇒ 分页状态归零 ✓（往上翻过的那些会被丢弃 ✗ 可接受：
-        // loadHistory 只在进页面时调，轮询/发送都不调它 ✓）
-        page = 1
-        hasMore = true
-        if (ukey.isEmpty()) {
-            // 还没建会话：列表里只可能有「没发出去的本地消息」，保住它们 ✓
-            // ⚠️ 必须先取再 clear —— 反过来取到的是空列表 ✗
-            val pending = pendingItems()
-            synchronized(items) {
-                items.clear()
-                items.addAll(pending)
-            }
-            publish()
+        val initial = readRequest()
+        if (initial == null) {
+            toastText.postValue(Event("加载聊天记录失败，请重新登录后重试"))
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            networkRepo.getChatHistory(ukey, 1).collect { result ->
-                val feed = result.getOrNull()
-                if (feed == null) {
-                    toastText.postValue(Event("加载聊天记录失败"))
-                    return@collect
+        if (historyJob?.isActive == true && activeHistory == initial) return
+        historyJob?.cancel()
+        moreJob?.cancel()
+        readJob?.cancel()
+        requestVersion++
+        val request = initial.copy(version = requestVersion)
+        activeHistory = request
+        historyReady = null
+        loadingMore = false
+        page = 1
+        hasMore = true
+        historyJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            var current = request
+            try {
+                if (!isCurrent(current)) return@launch
+                if (current.peer.isBlank()) {
+                    toastText.postValue(Event("找不到对方用户"))
+                    return@launch
                 }
-                if (!feed.message.isNullOrEmpty()) {
-                    toastText.postValue(Event(feed.message.toString()))
-                    return@collect
+                if (current.ukey.isBlank()) {
+                    val resolution = resolveConversation(current)
+                    if (!isCurrent(current)) return@launch
+                    when (resolution) {
+                        is ConversationResolver.Resolution.Found -> {
+                            ukey = resolution.ukey
+                            current = current.copy(ukey = resolution.ukey)
+                            activeHistory = current
+                        }
+                        ConversationResolver.Resolution.Missing -> {
+                            synchronized(items) {
+                                val pending = items.filter { it.isPending }
+                                items.clear()
+                                items.addAll(pending)
+                            }
+                            publish()
+                            return@launch
+                        }
+                        is ConversationResolver.Resolution.Failure -> {
+                            toastText.postValue(Event("加载聊天记录失败：无法查找已有会话"))
+                            return@launch
+                        }
+                    }
                 }
-                // 服务端返回的顺序不保证，按时间升序排一遍（跟桌面版一致），最后滚到底就是最新一条
-                // ⚠️ `id` 可能是 null —— `/v6/message/chat` 里的 messageEmpty 条目就是
-                //   `"id": null` ✗（模型声明成非空 String，Gson 照样塞 null 进去 ✓）
-                //   写 `it.id.isBlank()` 会 NPE：StringsKt → CharSequence.length() ✗
-                //   ⇒ 一律走 `.orEmpty()` 兜住 ✓
-                val server = feed.data.orEmpty()
-                    .filter { it.id.orEmpty().isBlank() || it.id.orEmpty() !in claimedIds }
-                    .sortedBy { it.dateline }
-                    // 统一归一化：Gson 会把这些**声明成非空**的 String 字段填成 null ✗
-                    // （`messageEmpty` 条目没有 message / id，`messageExt` 可能没有 fromuid）
-                    // ⇒ 渲染层（LinkTextView / 气泡判定）都会撞 null ✗ 这里一次性兜住 ✓
-                    .map { ChatItem(it.normalized()) }
-                val pending = pendingItems()
+                val feed = networkRepo.getChatHistory(current.ukey, 1).first().getOrNull()
+                if (!isCurrent(current)) return@launch
+                if (feed == null || feed.data == null || (feed.status ?: 1) < 0 ||
+                    (feed.error ?: 0) != 0 || !feed.message.isNullOrEmpty()) {
+                    toastText.postValue(Event(feed?.message?.takeIf { it.isNotBlank() }
+                        ?: "加载聊天记录失败"))
+                    return@launch
+                }
                 synchronized(items) {
+                    val server = feed.data
+                        .filter { it.id.orEmpty().isBlank() || it.id.orEmpty() !in claimedIds }
+                        .sortedBy { it.dateline }
+                        .map { ChatItem(it.normalized()) }
+                    val pending = items.filter { it.isPending }
                     items.clear()
                     items.addAll(server)
-                    items.addAll(pending)  // 未确认的永远在末尾 ✓
+                    items.addAll(pending)
                 }
                 publish()
+                historyReady = current
+                markRead()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (isCurrent(current)) toastText.postValue(Event("加载聊天记录失败"))
             }
-        }
+        }.also { it.start() }
     }
+
+    private var activeHistory: ReadRequest? = null
+
+    private suspend fun resolveConversation(request: ReadRequest): ConversationResolver.Resolution =
+        ConversationResolver.resolve(request.account.uid, request.peer) { page, lastItem ->
+            if (!isCurrent(request)) throw CancellationException("Conversation changed")
+            val result = networkRepo.getMessage("/v6/message/list", page, lastItem).first()
+            if (!isCurrent(request)) throw CancellationException("Conversation changed")
+            result
+        }
 
     /**
      * 往上翻页：加载更早的消息，**插到列表最前面** ✓
@@ -210,12 +304,15 @@ class MessageDetailViewModel @Inject constructor(
      * 重排会把它们塞到中间 ✗ 直接 `addAll(0, …)` 既能保证顺序又不动末尾 ✓
      */
     fun loadMore() {
-        if (loadingMore || !hasMore || ukey.isEmpty()) return
+        if (loadingMore || !hasMore || ukey.isEmpty() || historyJob?.isActive == true) return
+        val request = readRequest() ?: return
         loadingMore = true
         val next = page + 1
-        viewModelScope.launch(Dispatchers.IO) {
+        moreJob = viewModelScope.launch {
             try {
-                networkRepo.getChatHistory(ukey, next).collect { result ->
+                if (!isCurrent(request)) return@launch
+                networkRepo.getChatHistory(request.ukey, next).collect { result ->
+                    if (!isCurrent(request)) return@collect
                     val feed = result.getOrNull()
                     if (feed == null || !feed.message.isNullOrEmpty()) return@collect
                     val older = feed.data.orEmpty()
@@ -238,7 +335,7 @@ class MessageDetailViewModel @Inject constructor(
                     }
                 }
             } finally {
-                loadingMore = false
+                if (isCurrent(request)) loadingMore = false
             }
         }
     }
@@ -327,6 +424,7 @@ class MessageDetailViewModel @Inject constructor(
     /** 真正的网络发送。成功/失败都只更新那一项的状态，**不重建列表** ✓ */
     private fun doSend(local: ChatItem) {
         val toUid = uid
+        val sendAccount = MessageAccount.current()
         if (toUid.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             networkRepo.sendMessage(toUid, local.data.message, local.apiPic).collect { result ->
@@ -357,7 +455,11 @@ class MessageDetailViewModel @Inject constructor(
                         items[idx] = items[idx].withState(ChatItem.STATE_SENT)
                     }
                     // 第一条消息发出去后服务端才建会话，这时 ukey 还是空的，回头认领一次
-                    if (ukey.isEmpty()) ukey = findUkeyByUid()
+                    if (ukey.isEmpty() && sendAccount?.isCurrent() == true && uid == toUid) {
+                        val request = readRequest()
+                        val found = findUkeyByUid()
+                        if (request != null && isCurrent(request)) ukey = found
+                    }
                 } else {
                     synchronized(items) { items[idx] = items[idx].withState(ChatItem.STATE_FAILED) }
                     feed?.message?.takeIf { it.isNotEmpty() }
@@ -456,8 +558,12 @@ class MessageDetailViewModel @Inject constructor(
     fun startPolling() {
         if (pollJob?.isActive == true) return
         if (pollForbidden) return
-        pollJob = viewModelScope.launch(Dispatchers.IO) {
-            while (isActive) {
+        val account = MessageAccount.current() ?: return
+        val peer = uid
+        if (opened && openedAccount != account) return
+        pollJob = viewModelScope.launch {
+            while (isActive && account.isCurrent() && peer == uid) {
+                val request = readRequest() ?: break
                 val cursor = synchronized(items) {
                     items.lastOrNull {
                         !it.isPending &&
@@ -471,6 +577,7 @@ class MessageDetailViewModel @Inject constructor(
                     continue
                 }
                 val result = networkRepo.receiveMessage(cursor).first()
+                if (!isCurrent(request)) continue
                 val feed = result.getOrNull()
                 if (feed == null) {
                     delay(pollBackoffMs)      // 网络错 / 异常 ⇒ 退避 ✓
@@ -512,11 +619,16 @@ class MessageDetailViewModel @Inject constructor(
         stopPolling()
     }
 
-    /** 把会话标记为已读（新会话没有 ukey，不用调） */
+    /** Only mark the successfully loaded, still-current conversation as read. */
     fun markRead() {
-        if (ukey.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            networkRepo.readMessage(ukey).collect { }
+        val request = historyReady ?: return
+        if (request.ukey.isBlank() || !isCurrent(request)) return
+        if (readJob?.isActive == true) return
+        readJob = viewModelScope.launch {
+            if (!isCurrent(request)) return@launch
+            networkRepo.readMessage(request.ukey).collect {
+                if (!isCurrent(request)) return@collect
+            }
         }
     }
 
@@ -525,12 +637,17 @@ class MessageDetailViewModel @Inject constructor(
      * 服务端建会话有延迟，列表可能还没刷出来，所以重试几次。
      */
     private suspend fun findUkeyByUid(): String {
+        val request = readRequest() ?: return ""
         repeat(3) { attempt ->
             if (attempt > 0) delay(600)
-            val result = networkRepo.getMessage("/v6/message/list", 1, null).first()
-            val data = result.getOrNull()?.data.orEmpty()
-            val ukey = data.firstOrNull { MessageKit.partnerUid(it) == uid }?.ukey.orEmpty()
-            if (ukey.isNotEmpty()) return ukey
+            if (!isCurrent(request)) return ""
+            val resolution = resolveConversation(request)
+            if (!isCurrent(request)) return ""
+            when (resolution) {
+                is ConversationResolver.Resolution.Found -> return resolution.ukey
+                is ConversationResolver.Resolution.Failure -> return ""
+                ConversationResolver.Resolution.Missing -> Unit
+            }
         }
         return ""
     }

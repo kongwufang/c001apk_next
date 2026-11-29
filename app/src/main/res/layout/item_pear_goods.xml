@@ -21,7 +21,7 @@
         android:layout_margin="5dp"
         android:onClick="@{(view) -> listener.onOpenLink(view, data.goodsUrl != null ? data.goodsUrl : data.goodsBuyUrl, data.goodsTitle != null ? data.goodsTitle : data.title)}"
         app:cardBackgroundColor="@color/home_card_background_color"
-        app:cardCornerRadius="12dp"
+        app:cardCornerRadius="@dimen/ui_corner_large"
         app:cardElevation="0dp">
 
         <LinearLayout

@@ -4,6 +4,7 @@ import com.example.c001apk.logic.model.LikeReplyResponse
 import com.example.c001apk.logic.model.CollectionActionData
 import com.example.c001apk.logic.model.CollectionActionResponse
 import com.example.c001apk.util.PrefManager
+import com.example.c001apk.util.MessageAccount
 import com.example.c001apk.di.Api1Service
 import com.example.c001apk.di.Api1ServiceNoRedirect
 import com.example.c001apk.di.Api2Service
@@ -50,6 +51,15 @@ class NetworkRepo @Inject constructor(
 
     suspend fun getFeedContent(id: String, rid: String?) = fire {
         Result.success(api2Service.getFeedContent(id, rid).await())
+    }
+
+    /** 账号检查和 Retrofit Call 创建同锁，排队请求仍由 AccountRequestIdentity 守卫。 */
+    suspend fun preRecommend(id: String, account: MessageAccount) = fire {
+        val call = synchronized(PrefManager) {
+            check(account.isCurrent()) { "账号已变更，请刷新后重试" }
+            apiService.preRecommend(id).also { it.request() }
+        }
+        Result.success(call.await())
     }
 
     /**

@@ -53,8 +53,8 @@ import java.util.UUID
  *
  * 两个入口：
  * - 会话列表点击：带 ukey + uid + uname；
- * - 别人主页的「私信」圆钮：只有 uid，**从没聊过也能进来**，
- *   发出第一条消息时由服务端隐式建会话。
+ * - 别人主页的「私信」圆钮：只有 uid，先查已有会话并加载历史；
+ *   确认没有会话时才展示空聊天，发出第一条消息后由服务端隐式建会话。
  */
 @AndroidEntryPoint
 class MessageDetailActivity : BaseActivity<ActivityMessageDetailBinding>() {
@@ -110,15 +110,14 @@ class MessageDetailActivity : BaseActivity<ActivityMessageDetailBinding>() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        viewModel.ukey = intent.getStringExtra("ukey").orEmpty()
-        viewModel.uid = intent.getStringExtra("uid").orEmpty()
-
         initPhotoPick()
         initView()
         initObserve()
 
-        viewModel.loadHistory()
-        viewModel.markRead()
+        viewModel.openConversation(
+            intent.getStringExtra("ukey").orEmpty(),
+            intent.getStringExtra("uid").orEmpty()
+        )
     }
 
     /**

@@ -34,7 +34,7 @@ import okio.ByteString.Companion.toByteString
 internal object WifiUpdateDownload {
     const val DIRECTORY = "self-update"
 
-    private val client = NetworkHealth.clientBuilder()
+    private val client = okhttp3.OkHttpClient.Builder()
         .followSslRedirects(false) // Allow HTTPS CDN redirects, never downgrade to HTTP.
         .proxy(Proxy.NO_PROXY) // A system proxy on a different network must not carry APK bytes.
         .retryOnConnectionFailure(false)

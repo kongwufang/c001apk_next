@@ -30,7 +30,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         app:cardBackgroundColor="@color/home_card_background_color"
-        app:cardCornerRadius="12dp"
+        app:cardCornerRadius="@dimen/ui_corner_large"
         app:cardElevation="0dp"
         app:strokeWidth="0dp">
 

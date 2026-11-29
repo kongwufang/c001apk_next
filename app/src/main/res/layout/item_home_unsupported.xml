@@ -27,7 +27,7 @@
         android:layout_margin="5dp"
         android:foreground="@drawable/selector_bg_12_trans"
         app:cardBackgroundColor="@color/home_card_background_color"
-        app:cardCornerRadius="12dp"
+        app:cardCornerRadius="@dimen/ui_corner_large"
         app:cardElevation="0dp">
 
         <LinearLayout

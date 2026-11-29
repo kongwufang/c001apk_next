@@ -33,7 +33,6 @@ import com.example.c001apk.ui.main.MainActivity
 import com.example.c001apk.util.AccountRequestIdentity
 import com.example.c001apk.util.AccountVault
 import com.example.c001apk.util.ActivityCollector
-import com.example.c001apk.util.NetworkHealthWebViewClient
 import com.example.c001apk.util.SslErrorPrompter
 import com.google.android.material.appbar.AppBarLayout.ScrollingViewBehavior
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -164,11 +163,10 @@ class WebLoginActivity : BaseActivity<ActivityWebViewBinding>() {
                 binding.progressBar.progress = newProgress
             }
         }
-        webViewClient = object : NetworkHealthWebViewClient() {
+        webViewClient = object : android.webkit.WebViewClient() {
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
                 handler?.cancel()
                 SslErrorPrompter.onSslFailure(error?.let { java.security.cert.CertificateException(it.toString()) })
-                reportRejectedSslError(error)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
