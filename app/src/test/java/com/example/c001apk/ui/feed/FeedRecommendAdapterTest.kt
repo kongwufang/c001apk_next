@@ -26,7 +26,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28, 31], application = Application::class)
 class FeedRecommendAdapterTest {
     private lateinit var parent: FrameLayout
-    private val listener = object : ItemListener {}
+    private val listener = object : ItemListener {
+        override val showAuthorFollow: Boolean get() = false
+    }
 
     @Before
     fun setUp() {
