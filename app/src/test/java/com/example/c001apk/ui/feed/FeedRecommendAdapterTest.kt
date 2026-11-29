@@ -203,7 +203,7 @@ class FeedRecommendAdapterTest {
           "dateline": 1700000000, "likenum": "7", "replynum": "2",
           "favnum": "3", "forwardnum": "4", "picArr": [], "relationRows": [],
           "is_html_article": ${if (isArticle) 1 else 0},
-          "userInfo": {"uid": "456", "username": "Author"},
+          "userInfo": {"username": "Author"},
           "userAction": {"like": 0, "followAuthor": 0, "collect": 0, "favorite": 0}
         }
         """.trimIndent(),
