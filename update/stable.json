@@ -1,19 +1,19 @@
 {
-  "versionName": "V1.0.13",
-  "versionCode": 10013,
-  "changelog": "V1.0.13 · 正式版\n\n【多账号】\n- 支持保存多个酷安账号并切换，各账号的登录会话和云端缓存相互隔离。\n- 多账号共用本机数字联盟 ID，切换账号时保留各自的设备配置。\n\n【浏览与分享】\n- 恢复酷安官方举报页面，移除已下线的自建拉黑联盟；个人黑名单功能保留。\n- 分享改用酷安官方链接和系统分享面板。\n- 修复部分带小数点评评分的动态加载失败，以及通知点赞列表缺少 ID 时的翻页问题。\n\n【网络与兼容】\n- 改进网络连通性检测和异常连接提示。\n- 旧版共享存储权限仅在 Android 9 及以下声明。",
+  "versionName": "V1.0.14",
+  "versionCode": 10014,
+  "changelog": "V1.0.14 · 正式版\n\n【界面与小屏】\n- 全版本统一 Material 3 Expressive 主题及主要组件，保留用户配色、明暗和字体偏好。\n- 更新卡片移到头像昵称区下方、动态/关注/粉丝统计栏上方，方便手表等小屏设备发现更新；手动与自动更新共用此位置。\n- 修复话题页关注按钮文字裁切、搜索排序选中态文字不可见。\n- 修复详情作者信息平移时的遮挡及顶部异常阴影。\n\n【动态与图文发布】\n- 新增独立的“发布到”目标选择，支持话题、产品、应用的推荐、搜索和分页，与正文 #话题# 分开保存。\n- 支持更换/移除目标、子板块及续航/跑分/反馈/到手价附加表单，并在选择与提交前检查发布权限。\n- 动态与图文统一在光标处插入话题，保留文章图片内容。\n\n【消息与网络】\n- 修复从聊天头像进入用户主页、再点私信时历史记录为空；主页入口会查找已有会话，支持分页及旋转恢复。\n- 移除 MIUI 联网探测与由其引起的全局网络误判提示，保留实际请求失败和证书风险反馈。\n- 按帖子返回状态加入“推荐上头条”入口、确认及结果刷新。\n\n【说明】\n- 系统分享动画的诊断菜单与试验改动已撤回；部分 ColorOS 设备的文本分享面板瞬现问题尚未解决，本版不将其列为已修复。\n- 到手价目前需填写对应配置 ID 和名称，尚非完整的官方配置选择器。",
   "download": [
     {
       "name": "高速下载",
-      "url": "https://cdn1.houlangs.cn/c001apk/antoupdate/V1.0.13/c001apk_next-V1.0.13-release.10013.apk"
+      "url": "https://cdn1.houlangs.cn/c001apk/antoupdate/V1.0.14/c001apk_next-V1.0.14-release.10014.apk"
     },
     {
       "name": "线路一（GitHub 直链）",
-      "url": "https://github.com/kongwufang/c001apk_next/releases/download/V1.0.13/c001apk_next-V1.0.13-release.10013.apk"
+      "url": "https://github.com/kongwufang/c001apk_next/releases/download/V1.0.14/c001apk_next-V1.0.14-release.10014.apk"
     },
     {
       "name": "线路二（发行版页面）",
-      "url": "https://github.com/kongwufang/c001apk_next/releases/tag/V1.0.13"
+      "url": "https://github.com/kongwufang/c001apk_next/releases/tag/V1.0.14"
     }
   ]
 }
