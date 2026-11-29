@@ -52,6 +52,7 @@ data class PublishSubTab(
     val id: String,
     val title: String,
     val categories: List<String> = emptyList(),
+    val ruleJson: String = "",
 ) : Parcelable {
     companion object {
         fun fromJson(raw: JsonObject): PublishSubTab? {
@@ -63,7 +64,8 @@ data class PublishSubTab(
                 ?.mapNotNull { it.stringValue()?.takeIf(String::isNotBlank) }
                 ?.distinct()
                 .orEmpty()
-            return PublishSubTab(id, raw.text("title").ifBlank { id }, categories)
+            val rule = raw.get("rule")?.takeIf { it.isJsonObject }?.toString().orEmpty()
+            return PublishSubTab(id, raw.text("title").ifBlank { id }, categories, rule)
         }
     }
 }

@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
@@ -20,6 +21,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -184,7 +186,12 @@ class PublishTargetPicker(
 
     private fun render() {
         targetButton.text = "发布到：${destination.target?.title ?: "未选择"}"
-        val extra = listOf(destination.subData, destination.subCategory).filter { it.isNotBlank() }.joinToString(" · ")
+        val dataLabel = when (destination.subTab?.id) {
+            "1" -> destination.subData.takeIf { it.isNotBlank() }?.let { "$it 小时" }.orEmpty()
+            "2" -> if (destination.subData.isNotBlank()) "已填写跑分" else ""
+            else -> destination.subData
+        }
+        val extra = listOf(dataLabel, destination.subCategory).filter { it.isNotBlank() }.joinToString(" · ")
         subTabButton.text = "子板块：${destination.subTab?.title ?: "未选择"}${if (extra.isEmpty()) "" else "（$extra）"}"
         subTabButton.visibility = if (destination.target?.type in setOf("tag", "product_phone")) View.VISIBLE else View.GONE
         removeButton.visibility = if (destination.target != null) View.VISIBLE else View.GONE
@@ -386,11 +393,69 @@ class PublishTargetPicker(
                 if (index == 0) choose(PublishDestination(target))
                 else {
                     val subTab = tabs[index - 1]
-                    if (subTab.id == "5") showNumericData(target, subTab)
-                    else if (subTab.id in setOf("1", "2")) feedback("“${subTab.title}”需要续航或多项跑分专用表单，当前暂不支持。请使用官方客户端，或选择其他子板块。")
-                    else choose(PublishDestination(target, subTab))
+                    when (subTab.id) {
+                        "1", "2" -> showSpecialData(target, subTab)
+                        "5" -> showNumericData(target, subTab)
+                        else -> choose(PublishDestination(target, subTab))
+                    }
                 }
             }.setNegativeButton("取消", null).show()
+    }
+
+    /** Form values are temporary until the normal permission preflight succeeds. */
+    private fun showSpecialData(target: PublishTarget, subTab: PublishSubTab) {
+        val token = generation
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), 0, dp(24), dp(8))
+        }
+        val battery = subTab.id == "1"
+        root.addView(TextView(activity).apply {
+            text = if (battery) "填写续航小时数，确认时按官方规则取最近的 0.5 小时。"
+                else "至少填写一类正数跑分；GeekBench 单核、多核须同时填写。留空或 0 表示不填写该项。"
+            setPadding(0, dp(8), 0, dp(12))
+        })
+        val previous = if (destination.subTab?.id == subTab.id) destination.subData else ""
+        val scores = benchmarkRules(subTab.ruleJson)
+        val previousScores = parseObject(previous)
+        val fields = linkedMapOf<String, TextInputEditText>()
+        fun addField(key: String, label: String, initial: String) {
+            val layout = TextInputLayout(activity).apply { hint = label }
+            val input = TextInputEditText(activity).apply {
+                inputType = if (battery) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    else InputType.TYPE_CLASS_NUMBER
+                isSingleLine = true
+                setText(initial)
+            }
+            fields[key] = input
+            layout.addView(input)
+            root.addView(layout)
+        }
+        if (battery) {
+            val bounds = batteryBounds(subTab.ruleJson)
+            addField("hours", "续航小时数（${bounds.minimum}–${bounds.maximum}，必填）", previous)
+        } else scores.forEach { rule ->
+            addField(rule.key, "${rule.label}（${rule.minimum}–${rule.maximum}）",
+                previousScores?.let { text(it, rule.key) }.orEmpty())
+        }
+        val error = TextView(activity).apply { setPadding(0, dp(8), 0, 0) }
+        root.addView(error)
+        val scroll = ScrollView(activity).apply { addView(root) }
+        val dialog = MaterialAlertDialogBuilder(activity).setTitle(subTab.title).setView(scroll)
+            .setNegativeButton("取消", null).setPositiveButton("检查并选择", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val result = if (battery) validateBatteryData(fields.getValue("hours").text.toString(), subTab.ruleJson)
+                    else validateBenchmarkData(fields.mapValues { it.value.text.toString() }, subTab.ruleJson)
+                if (result.error != null) { error.text = result.error; return@setOnClickListener }
+                if (validating || token != generation || destination.target != target || !checkAccount()) {
+                    dialog.dismiss(); return@setOnClickListener
+                }
+                dialog.dismiss()
+                choose(PublishDestination(target, subTab, result.wireValue.orEmpty()))
+            }
+        }
+        dialog.show()
     }
 
     private fun showNumericData(target: PublishTarget, subTab: PublishSubTab) {
@@ -399,9 +464,9 @@ class PublishTargetPicker(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), 0, dp(24), 0)
         }
-        val inputLayout = TextInputLayout(activity).apply { hint = "数值（必填，非负数）" }
+        val inputLayout = TextInputLayout(activity).apply { hint = "反馈等级（1 较低、2 一般、3 次要、4 严重、5 致命）" }
         val input = TextInputEditText(activity).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            inputType = InputType.TYPE_CLASS_NUMBER
             if (destination.subTab?.id == subTab.id) setText(destination.subData)
         }
         inputLayout.addView(input)
@@ -424,7 +489,7 @@ class PublishTargetPicker(
         dialog.setOnShowListener {
             dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val value = input.text?.toString()?.trim().orEmpty()
-                if (!validNumber(value)) { inputLayout.error = "请输入有效非负数（最多 18 位整数、6 位小数）"; return@setOnClickListener }
+                if (!validFeedbackLevel(value)) { inputLayout.error = "请输入 1–5 的整数反馈等级"; return@setOnClickListener }
                 if (token != generation || destination.target != target || !checkAccount()) { dialog.dismiss(); return@setOnClickListener }
                 dialog.dismiss()
                 choose(PublishDestination(target, subTab, value, category))
@@ -465,18 +530,7 @@ class PublishTargetPicker(
     }
 
     private fun localValidation(value: PublishDestination): Boolean {
-        val target = value.target
-        val subTab = value.subTab
-        val error = when {
-            target == null && (subTab != null || value.subData.isNotBlank() || value.subCategory.isNotBlank()) -> "发布目标为空，请重新选择。"
-            target != null && (target.type !in setOf("tag", "product_phone", "apk") || target.id.isBlank() || target.title.isBlank()) -> "不支持的发布目标，请重新选择。"
-            subTab != null && target?.subTabs?.none { it.id == subTab.id } != false -> "子板块不属于当前目标，请重新选择。"
-            subTab != null && subTab.id in setOf("1", "2") -> "当前子板块需要尚不支持的续航或跑分专用表单，请重新选择。"
-            subTab?.id == "5" && !validNumber(value.subData) -> "请为此子板块填写有效的非负数值。"
-            subTab?.id == "5" && value.subCategory.isNotEmpty() && value.subCategory !in subTab.categories -> "分类已失效，请重新选择子板块分类。"
-            subTab?.id != "5" && (value.subData.isNotEmpty() || value.subCategory.isNotEmpty()) -> "子板块附加信息无效，请重新选择子板块。"
-            else -> null
-        }
+        val error = destinationValidationError(value)
         if (error != null) feedback(error)
         return error == null
     }
@@ -511,9 +565,116 @@ class PublishTargetPicker(
         private const val STATE_UID = "publishTargetPicker.uid"
         private const val STATE_GENERATION = "publishTargetPicker.accountGeneration"
 
-        private fun validNumber(value: String): Boolean =
-            value.matches(Regex("[0-9]{1,18}(\\.[0-9]{1,6})?")) &&
-                value.toBigDecimalOrNull()?.let { it >= BigDecimal.ZERO } == true
+        internal data class DataValidation(val wireValue: String? = null, val error: String? = null)
+        internal data class NumericBounds(val minimum: BigDecimal, val maximum: BigDecimal)
+        internal data class BenchmarkRule(val key: String, val label: String, val minimum: BigDecimal, val maximum: BigDecimal)
+
+        private fun parseObject(value: String): JsonObject? = try {
+            JsonParser.parseString(value).takeIf { it.isJsonObject }?.asJsonObject
+        } catch (_: RuntimeException) { null }
+
+        // Bounded decimal syntax deliberately rejects NaN, infinity, exponent and oversized input.
+        private fun number(value: String): BigDecimal? = value.takeIf {
+            it.matches(Regex("[0-9]{1,18}(\\.[0-9]{1,6})?"))
+        }?.toBigDecimalOrNull()
+
+        internal fun validFeedbackLevel(value: String): Boolean = value.matches(Regex("[1-5]"))
+
+        internal fun batteryBounds(ruleJson: String = ""): NumericBounds {
+            val rule = parseObject(ruleJson)
+            fun positive(key: String, fallback: String) = rule?.let { text(it, key) }
+                ?.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO && it.toFloat().isFinite() }
+                ?: BigDecimal(fallback)
+            return NumericBounds(positive("min", "2.0"), positive("max", "17.0"))
+        }
+
+        /** Official battery data is a plain float string, rounded with rint(hours * 2) / 2. */
+        internal fun validateBatteryData(input: String, ruleJson: String = ""): DataValidation {
+            val bounds = batteryBounds(ruleJson)
+            val value = number(input.trim())
+                ?: return DataValidation(error = "请输入有效的续航小时数。")
+            fun inRange(number: BigDecimal) = number >= bounds.minimum && number <= bounds.maximum
+            if (!inRange(value)) return DataValidation(error = "续航小时数应在 ${bounds.minimum}–${bounds.maximum} 范围内。")
+            val rounded = (Math.rint((value.toFloat() * 2f).toDouble()).toFloat() / 2f).toString()
+            if (!inRange(BigDecimal(rounded))) return DataValidation(error = "取整后的续航小时数超出范围，请调整数值。")
+            return DataValidation(wireValue = rounded)
+        }
+
+        internal fun benchmarkRules(ruleJson: String = ""): List<BenchmarkRule> {
+            val metadata = parseObject(ruleJson)
+            val defaults = listOf(
+                BenchmarkRule("antutu_score", "安兔兔跑分", BigDecimal("500000"), BigDecimal("5000000")),
+                BenchmarkRule("geek_bench_single_score", "GeekBench 单核", BigDecimal("900"), BigDecimal("5000")),
+                BenchmarkRule("geek_bench_multi_score", "GeekBench 多核", BigDecimal("2000"), BigDecimal("15000")),
+                BenchmarkRule("3d_mark_score", "WildLife Extreme", BigDecimal("2000"), BigDecimal("12000")),
+            )
+            return defaults.map { default ->
+                val rule = metadata?.get(default.key)?.takeIf { it.isJsonObject }?.asJsonObject
+                fun bound(key: String, fallback: BigDecimal): BigDecimal {
+                    val chosen = rule?.let { text(it, key) }?.takeIf { it.isNotBlank() }
+                        ?: rule?.let { text(it, "default_$key") }?.takeIf { it.isNotBlank() }
+                    return chosen?.toBigDecimalOrNull()?.takeIf { it.toFloat().isFinite() } ?: fallback
+                }
+                default.copy(label = rule?.let { text(it, "name") }?.takeIf { it.isNotBlank() } ?: default.label,
+                    minimum = bound("min", default.minimum), maximum = bound("max", default.maximum))
+            }
+        }
+
+        /** Returns the JSON string that is sent as the single plain tsubdata field. */
+        internal fun validateBenchmarkData(input: Map<String, String>, ruleJson: String = ""): DataValidation {
+            val rules = benchmarkRules(ruleJson)
+            if (input.keys.any { key -> rules.none { it.key == key } }) return DataValidation(error = "跑分数据包含未知字段。")
+            val values = linkedMapOf<String, BigDecimal>()
+            for (rule in rules) {
+                val raw = input[rule.key]?.trim().orEmpty()
+                val value = if (raw.isEmpty()) BigDecimal.ZERO else raw.takeIf {
+                    it.matches(Regex("[0-9]{1,10}"))
+                }?.toIntOrNull()?.toBigDecimal()
+                    ?: return DataValidation(error = "${rule.label}请输入有效非负整数。")
+                if (value > BigDecimal.ZERO && (value < rule.minimum || value > rule.maximum)) {
+                    return DataValidation(error = "${rule.label}数值应在 ${rule.minimum}–${rule.maximum} 范围内。")
+                }
+                values[rule.key] = value
+            }
+            val single = values.getValue("geek_bench_single_score") > BigDecimal.ZERO
+            val multi = values.getValue("geek_bench_multi_score") > BigDecimal.ZERO
+            if (single != multi) return DataValidation(error = "GeekBench 需要单核和多核都填写。")
+            if (values.values.none { it > BigDecimal.ZERO }) return DataValidation(error = "请至少填写一类正数跑分数据。")
+            val json = JsonObject()
+            values.filterValues { it > BigDecimal.ZERO }.forEach { (key, value) -> json.addProperty(key, value) }
+            return DataValidation(wireValue = json.toString())
+        }
+
+        internal fun validateBenchmarkJson(input: String, ruleJson: String = ""): DataValidation {
+            val json = parseObject(input) ?: return DataValidation(error = "跑分附加信息无效，请重新填写。")
+            val values = linkedMapOf<String, String>()
+            for ((key, value) in json.entrySet()) {
+                if (!value.isJsonPrimitive || (!value.asJsonPrimitive.isNumber && !value.asJsonPrimitive.isString)) {
+                    return DataValidation(error = "跑分数值格式无效，请重新填写。")
+                }
+                values[key] = value.asString
+            }
+            return validateBenchmarkData(values, ruleJson)
+        }
+
+        internal fun destinationValidationError(value: PublishDestination): String? {
+            val target = value.target
+            val subTab = value.subTab
+            // Trust metadata owned by the current target, not stale saved subtab metadata.
+            val currentTab = target?.subTabs?.firstOrNull { it.id == subTab?.id }
+            return when {
+                target == null && (subTab != null || value.subData.isNotBlank() || value.subCategory.isNotBlank()) -> "发布目标为空，请重新选择。"
+                target != null && (target.type !in setOf("tag", "product_phone", "apk") || target.id.isBlank() || target.title.isBlank()) -> "不支持的发布目标，请重新选择。"
+                subTab != null && (target?.type == "apk" || currentTab == null) -> "子板块不属于当前目标，请重新选择。"
+                subTab?.id == "1" && validateBatteryData(value.subData, currentTab?.ruleJson.orEmpty()).error != null -> validateBatteryData(value.subData, currentTab?.ruleJson.orEmpty()).error
+                subTab?.id == "2" && validateBenchmarkJson(value.subData, currentTab?.ruleJson.orEmpty()).error != null -> validateBenchmarkJson(value.subData, currentTab?.ruleJson.orEmpty()).error
+                subTab?.id == "5" && !validFeedbackLevel(value.subData) -> "请填写 1–5 的整数反馈等级。"
+                subTab?.id == "5" && value.subCategory.isNotEmpty() && value.subCategory !in currentTab?.categories.orEmpty() -> "分类已失效，请重新选择子板块分类。"
+                subTab?.id !in setOf("1", "2", "5") && value.subData.isNotEmpty() -> "子板块附加信息无效，请重新选择子板块。"
+                subTab?.id != "5" && value.subCategory.isNotEmpty() -> "子板块分类无效，请重新选择子板块。"
+                else -> null
+            }
+        }
 
         private fun typeLabel(type: String): String = when (type) {
             "tag" -> "话题"

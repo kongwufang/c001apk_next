@@ -47,6 +47,93 @@ class PublishTargetPickerTest {
         assertEquals(null, PublishTargetPicker.detailTarget(mismatched, seed))
     }
 
+    @Test fun batteryUsesInclusiveOfficialBoundsAndPlainHalfHourFloatWireValue() {
+        assertEquals("2.0", PublishTargetPicker.validateBatteryData("2").wireValue)
+        assertEquals("17.0", PublishTargetPicker.validateBatteryData("17").wireValue)
+        assertEquals("9.5", PublishTargetPicker.validateBatteryData("9.6").wireValue)
+        assertEquals("10.0", PublishTargetPicker.validateBatteryData("10.25").wireValue) // rint ties to even
+        listOf("", "0", "1.99", "17.01", "-3", "NaN", "Infinity", "1e1", "{}", "999999999999999999999").forEach {
+            assertEquals(it, null, PublishTargetPicker.validateBatteryData(it).wireValue)
+        }
+        val rules = """{"min":"1.5","max":"20"}"""
+        assertEquals("1.5", PublishTargetPicker.validateBatteryData("1.5", rules).wireValue)
+        assertEquals("20.0", PublishTargetPicker.validateBatteryData("20", rules).wireValue)
+        assertEquals(PublishTargetPicker.batteryBounds(), PublishTargetPicker.batteryBounds("""{"min":"bad","max":"-1"}"""))
+        assertEquals(PublishTargetPicker.batteryBounds(), PublishTargetPicker.batteryBounds("not json"))
+    }
+
+    @Test fun benchmarkRequiresOnePositiveClassAndGeekBenchPair() {
+        fun validate(vararg values: Pair<String, String>) = PublishTargetPicker.validateBenchmarkData(mapOf(*values))
+        assertEquals(null, validate().wireValue)
+        assertEquals(null, validate("antutu_score" to "0").wireValue)
+        assertEquals(null, validate("geek_bench_single_score" to "900").wireValue)
+        assertEquals(null, validate("geek_bench_multi_score" to "2000").wireValue)
+        assertEquals(null, validate("antutu_score" to "500000", "geek_bench_single_score" to "900").wireValue)
+        val pair = validate("geek_bench_single_score" to "900", "geek_bench_multi_score" to "15000")
+        assertEquals(null, pair.error)
+        assertEquals("900", json(pair.wireValue!!).get("geek_bench_single_score").asString)
+        val result = json(validate("antutu_score" to "500000").wireValue!!)
+        assertEquals(setOf("antutu_score"), result.keySet())
+        assertEquals(500000, result.get("antutu_score").asInt)
+        assertEquals(false, result.has("3d_mark_score"))
+    }
+
+    @Test fun benchmarkBoundsAreInclusiveAndRejectInvalidOrOversizedNumbers() {
+        listOf("500000", "5000000").forEach {
+            assertEquals(null, PublishTargetPicker.validateBenchmarkData(mapOf("antutu_score" to it)).error)
+        }
+        listOf("2000", "12000").forEach {
+            assertEquals(null, PublishTargetPicker.validateBenchmarkData(mapOf("3d_mark_score" to it)).error)
+        }
+        listOf("499999", "5000001", "-1", "NaN", "Infinity", "1e6", "999999999999999999999", "1.1234567", "500000.5", "2147483648").forEach {
+            assertEquals(it, null, PublishTargetPicker.validateBenchmarkData(mapOf("antutu_score" to it)).wireValue)
+        }
+        listOf("{}", "[]", "bad", """{"unknown":900}""", """{"antutu_score":true}""", """{"antutu_score":null}""",
+            """{"antutu_score":{}}""").forEach {
+            assertEquals(it, null, PublishTargetPicker.validateBenchmarkJson(it).wireValue)
+        }
+    }
+
+    @Test fun benchmarkMetadataUsesMinMaxThenDefaultThenBuiltinWithMalformedFallback() {
+        val rules = """{"antutu_score":{"name":"定制跑分","min":"100","max":"200"},
+            "3d_mark_score":{"default_min":"10","default_max":"20"}}"""
+        assertEquals("定制跑分", PublishTargetPicker.benchmarkRules(rules).first().label)
+        listOf("100", "200").forEach {
+            assertEquals(null, PublishTargetPicker.validateBenchmarkData(mapOf("antutu_score" to it), rules).error)
+        }
+        assertEquals(null, PublishTargetPicker.validateBenchmarkData(mapOf("antutu_score" to "201"), rules).wireValue)
+        assertEquals(null, PublishTargetPicker.validateBenchmarkData(mapOf("3d_mark_score" to "10"), rules).error)
+        val malformed = """{"antutu_score":{"min":"bad","default_min":"100","max":"","default_max":"6000000"}}"""
+        assertEquals("500000", PublishTargetPicker.benchmarkRules(malformed).first().minimum.toString())
+        assertEquals("6000000", PublishTargetPicker.benchmarkRules(malformed).first().maximum.toString())
+        assertEquals(PublishTargetPicker.benchmarkRules(), PublishTargetPicker.benchmarkRules("bad"))
+    }
+
+    @Test fun destinationValidationSupportsSpecialDataAndChecksCurrentMetadata() {
+        val battery = PublishSubTab("1", "续航")
+        val benchmark = PublishSubTab("2", "跑分")
+        val feedback = PublishSubTab("5", "反馈", listOf("系统"))
+        val target = PublishTarget("product_phone", "42", "Phone", listOf(battery, benchmark, feedback))
+        val wire = PublishTargetPicker.validateBenchmarkData(mapOf("antutu_score" to "500000")).wireValue!!
+        assertEquals(null, PublishTargetPicker.destinationValidationError(PublishDestination(target, battery, "9.5")))
+        assertEquals(null, PublishTargetPicker.destinationValidationError(PublishDestination(target, benchmark, wire)))
+        assertEquals(null, PublishTargetPicker.destinationValidationError(PublishDestination(target, feedback, "3", "系统")))
+        listOf("", "0", "6", "1.0", "01", "-1").forEach {
+            assertEquals(false, PublishTargetPicker.validFeedbackLevel(it))
+        }
+        (1..5).forEach { assertEquals(true, PublishTargetPicker.validFeedbackLevel(it.toString())) }
+        val changedTarget = target.copy(subTabs = listOf(battery.copy(ruleJson = """{"max":"8"}""")))
+        assertEquals(false, PublishTargetPicker.destinationValidationError(PublishDestination(changedTarget, battery, "9.5")) == null)
+        assertEquals(false, PublishTargetPicker.destinationValidationError(PublishDestination(target, battery, "9.5", "系统")) == null)
+        assertEquals(false, PublishTargetPicker.destinationValidationError(PublishDestination(target, feedback, "3", "失效分类")) == null)
+        val form = mutableMapOf<String, String>()
+        PublishDestination(target, benchmark, wire).applyTo(form)
+        assertEquals(wire, form["tsubdata"])
+        assertEquals(false, form.containsKey("tsubdata[value]"))
+        PublishDestination(target, battery, "9.5").applyTo(form)
+        assertEquals("9.5", form["tsubdata"])
+    }
+
     @Test fun flattenOnlyOfficialContainersPreservingStringIdsAndAppTargetId() {
         val result = PublishTargetPicker.flattenTargets(json("""
             {"data":[

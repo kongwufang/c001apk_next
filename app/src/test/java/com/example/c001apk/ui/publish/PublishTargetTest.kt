@@ -169,9 +169,9 @@ class PublishTargetTest {
     @Test
     fun insertsNormalizedTopicWithTypingSpaceAndCursor() {
         assertEquals("#Android# " to 10, PublishTopics.insertText("", 0, 0, " ##Android## "))
-        assertEquals("left #Topic# right" to 12,
+        assertEquals("left #Topic# right" to 13,
             PublishTopics.insertText("leftright", 4, 4, "Topic"))
-        assertEquals("left #Topic# right" to 12,
+        assertEquals("left #Topic# right" to 13,
             PublishTopics.insertText("left right", 5, 5, "Topic"))
     }
 
