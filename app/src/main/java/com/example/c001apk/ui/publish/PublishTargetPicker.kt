@@ -43,17 +43,18 @@ internal interface PublishTargetApi {
     @GET("/v6/member/recentFeedTargetList")
     suspend fun recent(@Query("page") page: Int): Response<JsonObject>
 
-    @GET("/v6/topic/hotTagList")
-    suspend fun topics(@Query("page") page: Int, @Query("hotType") hotType: String = "total",
-                       @Query("recommend") recommend: Int = 1): Response<JsonObject>
+    // Official discovery URLs are page/dataList route values, not standalone v6 APIs.
+    @GET("/v6/page/dataList")
+    suspend fun topics(@Query("page") page: Int,
+        @Query("url") route: String = "/topic/hotTagList?hotType=total&recommend=1"): Response<JsonObject>
 
-    @GET("/v6/product/categoryDetailList")
-    suspend fun products(@Query("page") page: Int, @Query("type") type: String = "category",
-                         @Query("id") id: String = "0"): Response<JsonObject>
+    @GET("/v6/page/dataList")
+    suspend fun products(@Query("page") page: Int,
+        @Query("url") route: String = "/product/categoryDetailList?type=category&id=0"): Response<JsonObject>
 
-    @GET("/v6/apk/apkStatList")
-    suspend fun apps(@Query("page") page: Int, @Query("type") type: String = "today",
-                     @Query("column") column: String = "commentnum"): Response<JsonObject>
+    @GET("/v6/page/dataList")
+    suspend fun apps(@Query("page") page: Int,
+        @Query("url") route: String = "/apk/apkStatList?type=today&column=commentnum"): Response<JsonObject>
 
     @GET("/v6/search")
     suspend fun search(@Query("type") type: String, @Query("searchValue") value: String,
@@ -396,6 +397,7 @@ class PublishTargetPicker(
                     when (subTab.id) {
                         "1", "2" -> showSpecialData(target, subTab)
                         "5" -> showNumericData(target, subTab)
+                        "6" -> showFinalPriceData(target, subTab)
                         else -> choose(PublishDestination(target, subTab))
                     }
                 }
@@ -493,6 +495,55 @@ class PublishTargetPicker(
                 if (token != generation || destination.target != target || !checkAccount()) { dialog.dismiss(); return@setOnClickListener }
                 dialog.dismiss()
                 choose(PublishDestination(target, subTab, value, category))
+            }
+        }
+        dialog.show()
+    }
+
+    /** No configuration metadata is available yet: require the official ID, never invent one. */
+    private fun showFinalPriceData(target: PublishTarget, subTab: PublishSubTab) {
+        val token = generation
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), 0, dp(24), dp(8))
+        }
+        root.addView(TextView(activity).apply {
+            text = "到手价、配置 ID 和配置名称均为必填。配置 ID 必须是官方产品配置的正整数 ID，不是产品 ID，也不是列表序号；请从官方配置资料确认，勿猜测。"
+            setPadding(0, dp(8), 0, dp(12))
+        })
+        val previous = if (destination.subTab?.id == subTab.id) {
+            validateFinalPriceJson(destination.subData).wireValue?.let { parseObject(it) }
+        } else null
+        fun field(key: String, label: String, type: Int): TextInputEditText {
+            val layout = TextInputLayout(activity).apply { hint = label }
+            val input = TextInputEditText(activity).apply {
+                inputType = type
+                isSingleLine = true
+                setText(previous?.let { text(it, key) }.orEmpty())
+            }
+            layout.addView(input)
+            root.addView(layout)
+            return input
+        }
+        val price = field("final_price", "到手价（元，必填，最多 7 位整数、2 位小数）",
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val configId = field("config_id", "官方配置 ID（正整数，必填）", InputType.TYPE_CLASS_NUMBER)
+        val configName = field("config_name", "配置名称（必填）", InputType.TYPE_CLASS_TEXT)
+        val error = TextView(activity).apply { setPadding(0, dp(8), 0, 0) }
+        root.addView(error)
+        val dialog = MaterialAlertDialogBuilder(activity).setTitle(subTab.title)
+            .setView(ScrollView(activity).apply { addView(root) })
+            .setNegativeButton("取消", null).setPositiveButton("检查并选择", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val result = validateFinalPrice(price.text?.toString().orEmpty(),
+                    configId.text?.toString().orEmpty(), configName.text?.toString().orEmpty())
+                if (result.error != null) { error.text = result.error; return@setOnClickListener }
+                if (validating || token != generation || destination.target != target || !checkAccount()) {
+                    dialog.dismiss(); return@setOnClickListener
+                }
+                dialog.dismiss()
+                choose(PublishDestination(target, subTab, result.wireValue.orEmpty()))
             }
         }
         dialog.show()
@@ -657,6 +708,43 @@ class PublishTargetPicker(
             return validateBenchmarkData(values, ruleJson)
         }
 
+        /** Official FinalPriceUtils normalization, with the editor's bounded decimal syntax. */
+        internal fun validateFinalPrice(priceInput: String, configIdInput: String, configNameInput: String): DataValidation {
+            val rawPrice = priceInput.trim().removePrefix("¥").removePrefix("￥").trim()
+            if (!rawPrice.matches(Regex("^\\d{0,7}(\\.\\d{0,2})?$"))) {
+                return DataValidation(error = "到手价最多为 7 位整数、2 位小数，请输入有效正数。")
+            }
+            val price = rawPrice.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO }
+                ?: return DataValidation(error = "请填写大于 0 的到手价。")
+            val configId = configIdInput.trim().toLongOrNull()?.takeIf { it > 0L }
+                ?: return DataValidation(error = "请填写有效的官方配置 ID（正整数）。")
+            val configName = configNameInput.trim().takeIf { it.isNotBlank() }
+                ?: return DataValidation(error = "请填写配置名称。")
+            val json = JsonObject().apply {
+                // toPlainString avoids an exponent after stripTrailingZeros (e.g. 100 -> 1E+2).
+                addProperty("final_price", BigDecimal(price.stripTrailingZeros().toPlainString()))
+                addProperty("config_id", configId)
+                addProperty("config_name", configName)
+            }
+            return DataValidation(wireValue = json.toString())
+        }
+
+        /** Import only the current three-field contract; old price-only/unknown data is stale. */
+        internal fun validateFinalPriceJson(input: String): DataValidation {
+            val invalid = DataValidation(error = "到手价附加信息无效，请重新填写价格和官方配置。")
+            val json = parseObject(input) ?: return invalid
+            if (json.keySet() != setOf("final_price", "config_id", "config_name")) return invalid
+            fun scalar(key: String): String? = json.get(key)?.takeIf {
+                it.isJsonPrimitive && (it.asJsonPrimitive.isNumber || it.asJsonPrimitive.isString)
+            }?.asString
+            val price = scalar("final_price") ?: return invalid
+            val id = scalar("config_id") ?: return invalid
+            val name = json.get("config_name")?.takeIf {
+                it.isJsonPrimitive && it.asJsonPrimitive.isString
+            }?.asString ?: return invalid
+            return validateFinalPrice(price, id, name)
+        }
+
         internal fun destinationValidationError(value: PublishDestination): String? {
             val target = value.target
             val subTab = value.subTab
@@ -670,7 +758,8 @@ class PublishTargetPicker(
                 subTab?.id == "2" && validateBenchmarkJson(value.subData, currentTab?.ruleJson.orEmpty()).error != null -> validateBenchmarkJson(value.subData, currentTab?.ruleJson.orEmpty()).error
                 subTab?.id == "5" && !validFeedbackLevel(value.subData) -> "请填写 1–5 的整数反馈等级。"
                 subTab?.id == "5" && value.subCategory.isNotEmpty() && value.subCategory !in currentTab?.categories.orEmpty() -> "分类已失效，请重新选择子板块分类。"
-                subTab?.id !in setOf("1", "2", "5") && value.subData.isNotEmpty() -> "子板块附加信息无效，请重新选择子板块。"
+                subTab?.id == "6" && validateFinalPriceJson(value.subData).error != null -> validateFinalPriceJson(value.subData).error
+                subTab?.id !in setOf("1", "2", "5", "6") && value.subData.isNotEmpty() -> "子板块附加信息无效，请重新选择子板块。"
                 subTab?.id != "5" && value.subCategory.isNotEmpty() -> "子板块分类无效，请重新选择子板块。"
                 else -> null
             }

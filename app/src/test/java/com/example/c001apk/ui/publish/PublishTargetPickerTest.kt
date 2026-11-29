@@ -14,6 +14,16 @@ class PublishTargetPickerTest {
     private fun json(value: String): JsonObject = JsonParser.parseString(value).asJsonObject
     private fun check(value: String): JsonObject = PublishTargetPicker.checkedBody(Response.success(json(value)))
 
+    @Test fun recommendedSourcesUseOfficialPageRouterRatherThanInventingEndpoints() {
+        for (name in listOf("topics", "products", "apps")) {
+            val method = PublishTargetApi::class.java.declaredMethods.first { it.name == name }
+            assertEquals("/v6/page/dataList", method.getAnnotation(retrofit2.http.GET::class.java).value)
+            org.junit.Assert.assertTrue(method.parameterAnnotations.flatten().any {
+                it is retrofit2.http.Query && it.value == "url"
+            })
+        }
+    }
+
     @Test fun officialResultAcceptsAbsentNullOrOneStatusButNotZero() {
         listOf("{}", "{\"status\":null}", "{\"status\":1}", "{\"status\":\"1\"}").forEach { value ->
             val body = json(value)
