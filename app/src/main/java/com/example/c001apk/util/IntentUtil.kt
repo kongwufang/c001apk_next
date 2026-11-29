@@ -11,6 +11,10 @@ object IntentUtil {
         val payload = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
+            // Keep the 10010 task hint on the SEND payload. Some OEM sharesheets use
+            // the nested intent's flags when choosing their launch/return animation.
+            // This is deliberately not a custom ActivityOptions animation.
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val chooser = Intent.createChooser(payload, ctx.getString(R.string.share))
         if (ctx !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
