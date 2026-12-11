@@ -31,7 +31,7 @@ internal class FeedPhotoPageView(context: Context) : FrameLayout(context) {
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(MaterialColors.getColor(this@FeedPhotoPageView,
-                com.google.android.material.R.attr.colorPrimary, Color.DKGRAY))
+                androidx.appcompat.R.attr.colorPrimary, Color.DKGRAY))
             alpha = 178
             val corner = 2.dp.toFloat()
             cornerRadii = floatArrayOf(corner, corner, 0f, 0f, corner, corner, 0f, 0f)
