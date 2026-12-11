@@ -84,6 +84,8 @@ class FeedLargeCoverView @JvmOverloads constructor(
         val changed = !sameFeed || urls != next
         if (changed) {
             stopLivePhotos()
+            // Invalidate old attached pages before setCurrentItem dispatches selection callbacks.
+            pages.holders.toList().forEach { it.clear() }
             viewerOpen = false
             this.feedId = feedId
             urls = next
