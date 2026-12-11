@@ -234,7 +234,10 @@ class FeedLargeCoverView @JvmOverloads constructor(
             holders.add(holder)
             holder.boundPosition = position
             holder.page.bindSource(urls[position])
-            holder.image.contentDescription = "${position + 1}/${urls.size}"
+            holder.image.contentDescription = buildString {
+                append("${position + 1}/${urls.size}")
+                holder.page.image.badgeText?.let { append("，图片性质：$it") }
+            }
             ImageUtil.showLargeCover(holder.image, urls[position].thumbImageUrl)
             holder.image.setOnClickListener {
                 val index = holder.bindingAdapterPosition

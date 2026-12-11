@@ -26,6 +26,8 @@ import com.google.android.material.imageview.ShapeableImageView
 class BadgedImageView(context: Context) : ShapeableImageView(context) {
     private var badgeBoundsSet = false
     private var badge: BadgeDrawable? = null
+    var badgeText: String? = null
+        private set
     private var badgeGravity: Int = Gravity.END or Gravity.BOTTOM
     private var badgePadding: Int = 4.dp
 
@@ -33,12 +35,20 @@ class BadgedImageView(context: Context) : ShapeableImageView(context) {
      * 加一个角标
      *
      * @param text    角标文字（`GIF` / `长图` / `HDR` …）
-     * @param gravity 位置，默认**右下** ✓（GIF / 长图一直是这样 ✓）
-     *                HDR 用 `Gravity.START or Gravity.TOP`（左上 ✓ 与官方 App 一致 ✓）
+     * @param gravity 位置，默认右下；信息流和详情共用相同角标绘制与边距。
      */
     fun setBadge(text: String, gravity: Int = Gravity.END or Gravity.BOTTOM) {
+        badgeText = text
         badgeGravity = gravity
         badge = BadgeDrawable(context, text)
+        badgeBoundsSet = false
+        invalidate()
+    }
+
+    /** A reused pager page can change from a labeled image to an ordinary photo. */
+    fun clearBadge() {
+        badgeText = null
+        badge = null
         badgeBoundsSet = false
         invalidate()
     }

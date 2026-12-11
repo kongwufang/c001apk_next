@@ -1,10 +1,11 @@
 package com.example.c001apk.view
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.ContextThemeWrapper
-import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
+import android.widget.ImageView
 import com.example.c001apk.R
 import org.junit.Assert.*
 import org.junit.Test
@@ -12,29 +13,23 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FeedPhotoPageViewTest {
-    @Test fun badgeAnchorsBottomEndAndClearsWhenRecycledFromHdrToOrdinary() {
+    @Test fun allPhotoTypesReuseTheFeedBadgePainterAndClearForOrdinaryPhotos() {
         val ctx = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_C001apk)
         val page = FeedPhotoPageView(ctx)
-        page.bindSource("https://image.coolapk.com/feed/a-uhdr@1440x3168.jpg")
-        page.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.EXACTLY))
-        page.layout(0, 0, 720, 960)
-        assertEquals("HDR", page.badge.text.toString())
-        assertEquals(View.VISIBLE, page.badge.visibility)
-        assertEquals(Gravity.BOTTOM or Gravity.END, (page.badge.layoutParams as FrameLayout.LayoutParams).gravity)
-        assertEquals(720, page.badge.right)
-        assertEquals(960, page.badge.bottom)
-        assertFalse(page.badge.isClickable)
-        page.bindSource("https://image.coolapk.com/feed/b@1440x3168.jpg")
-        assertEquals(View.GONE, page.badge.visibility)
-        assertEquals("", page.badge.text.toString())
-        assertNull(page.badge.contentDescription)
-        // Reuse the same real page across every type, with an ordinary photo between
-        // each pair: a label must neither disappear incorrectly nor bleed into the next page.
+        val reference = BadgedImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(ctx.getColor(R.color.cover))
+        }
+        measureAndLayout(page)
+        measureAndLayout(reference)
+        assertEquals(1, page.childCount) // No duplicate TextView or separate badge style.
+        assertSame(page.image, page.getChildAt(0))
         val cases = listOf(
             "a@100x1000.gif" to "GIF/长图",
             "b@400x400.GIF.s.jpg" to "GIF",
@@ -44,15 +39,34 @@ class FeedPhotoPageViewTest {
         )
         for ((source, expected) in cases) {
             page.bindSource("https://image.coolapk.com/$source")
-            assertEquals(expected, page.badge.text.toString())
-            assertEquals(View.VISIBLE, page.badge.visibility)
-            assertEquals("图片性质：$expected", page.badge.contentDescription)
+            reference.setBadge(expected)
+            assertEquals(expected, page.image.badgeText)
+            // Exact same image class/painter preserves the existing feed badge's colors,
+            // typeface, padding, corners and bottom-right inset rather than approximating it.
+            val actual = render(page)
+            val original = render(reference)
+            assertTrue("Painter differs for $expected", actual.sameAs(original))
+            actual.recycle(); original.recycle()
             page.bindSource("https://image.coolapk.com/ordinary@640x480.jpg")
-            assertEquals(View.GONE, page.badge.visibility)
-            assertEquals("", page.badge.text.toString())
-            assertNull(page.badge.contentDescription)
+            assertNull(page.image.badgeText)
+            reference.clearBadge()
+            val plain = render(page)
+            val plainReference = render(reference)
+            assertTrue(plain.sameAs(plainReference))
+            plain.recycle(); plainReference.recycle()
         }
+        page.bindSource("https://image.coolapk.com/e-uhdr@1440x3168.jpg")
         page.clearBadge()
-        assertEquals(View.GONE, page.badge.visibility)
+        assertNull(page.image.badgeText)
+    }
+
+    private fun measureAndLayout(view: View) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 360, 480)
+    }
+
+    private fun render(view: View) = Bitmap.createBitmap(360, 480, Bitmap.Config.ARGB_8888).also {
+        view.draw(Canvas(it))
     }
 }

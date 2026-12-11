@@ -3,5 +3,4 @@
     <item name="photoModeGrid" type="id" />
     <item name="photoModeLarge" type="id" />
     <item name="editPhotoMode" type="id" />
-    <item name="photoNatureBadge" type="id" />
 </resources>
