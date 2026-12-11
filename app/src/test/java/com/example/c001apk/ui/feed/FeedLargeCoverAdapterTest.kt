@@ -23,7 +23,9 @@ class FeedLargeCoverAdapterTest {
         val application = RuntimeEnvironment.getApplication()
         MyApplication.context = application
         val parent = FrameLayout(ContextThemeWrapper(application, R.style.Theme_C001apk))
-        val adapter = FeedDataAdapter(object : ItemListener {}, null, null)
+        val adapter = FeedDataAdapter(object : ItemListener {
+            override val showAuthorFollow: Boolean get() = false
+        }, null, null)
         val holder = adapter.onCreateViewHolder(parent, 0) as FeedDataAdapter.FeedViewHolder
         for ((mode, template) in listOf(2 to "feed", 0 to "feedDetailV13", 0 to "feedDetailV14")) {
             holder.bind(feed(mode, template))
