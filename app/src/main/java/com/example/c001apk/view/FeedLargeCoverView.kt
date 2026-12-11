@@ -205,7 +205,8 @@ class FeedLargeCoverView @JvmOverloads constructor(
         )
     }
 
-    private inner class Page(val image: ImageView) : RecyclerView.ViewHolder(image) {
+    private inner class Page(val page: FeedPhotoPageView) : RecyclerView.ViewHolder(page) {
+        val image: ImageView get() = page.image
         var boundPosition = RecyclerView.NO_POSITION
         fun clear() {
             LivePhotoInline.unbind(image)
@@ -215,6 +216,7 @@ class FeedLargeCoverView @JvmOverloads constructor(
             image.setOnClickListener(null)
             image.setOnLongClickListener(null)
             image.isVisible = true
+            page.clearBadge()
             boundPosition = RecyclerView.NO_POSITION
         }
     }
@@ -223,16 +225,15 @@ class FeedLargeCoverView @JvmOverloads constructor(
         val holders = mutableSetOf<Page>()
         override fun getItemCount() = urls.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Page =
-            Page(ImageView(parent.context).apply {
+            Page(FeedPhotoPageView(parent.context).apply {
                 layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setBackgroundColor(context.getColor(R.color.cover))
             })
 
         override fun onBindViewHolder(holder: Page, position: Int) {
             holder.clear()
             holders.add(holder)
             holder.boundPosition = position
+            holder.page.bindSource(urls[position])
             holder.image.contentDescription = "${position + 1}/${urls.size}"
             ImageUtil.showLargeCover(holder.image, urls[position].thumbImageUrl)
             holder.image.setOnClickListener {
