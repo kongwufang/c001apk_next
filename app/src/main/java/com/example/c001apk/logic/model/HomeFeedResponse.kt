@@ -61,7 +61,7 @@ data class HomeFeedResponse(
         @SerializedName("readNum") val readNum: Int?,
         /** 1 = 这条动态还能编辑 ✓（自己发的、未超时、未被锁 ✓）；0 / null = 不能 ✓ */
         val enableModify: Int?,
-        /** 1 = 图文（`is_html_article=1` ✓）；0 = 普通动态 ✓ */
+        /** 0 = 九宫格动态；1 = 图文文章；2 = 大封面动态（不可视作布尔值）。 */
         @SerializedName("is_html_article") val isHtmlArticle: Int?,
         val isFeedAuthor: Int?,
         val topReplyRows: List<TotalReplyResponse.Data>?,

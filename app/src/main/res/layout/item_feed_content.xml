@@ -278,18 +278,26 @@
             android:layout_width="match_parent"
             android:layout_height="10dp"
             android:layout_marginTop="10dp"
-            app:feedType="@{data.feedType}"
+            android:visibility="gone"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/message"
-            app:pic="@{data.pic}"
-            app:picArr="@{data.picArr}" />
-        <!-- 媒体区下沿：视频槽和九图槽共用位置，谁可见由谁决定下面的扩展区从哪开始 -->
+            app:layout_constraintTop_toBottomOf="@id/message" />
+
+        <!-- Renderer selection is owned by the holder, never competing data-binding adapters. -->
+        <com.example.c001apk.view.FeedLargeCoverView
+            android:id="@+id/largeCover"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:visibility="gone"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/message" />
+        <!-- 视频、九图和大封面互斥；扩展区始终跟随当前媒体槽的下沿。 -->
         <androidx.constraintlayout.widget.Barrier
             android:id="@+id/mediaBarrier"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             app:barrierDirection="bottom"
-            app:constraint_referenced_ids="videoPart,multiImage" />
+            app:constraint_referenced_ids="videoPart,multiImage,largeCover" />
 
         <!-- 附加信息槽（点评评分 / 二手 / 商品清单），与列表卡同一个控件；跳转交给 ItemListener -->
         <com.example.c001apk.view.FeedExtraView

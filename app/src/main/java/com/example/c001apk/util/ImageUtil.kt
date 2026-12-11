@@ -35,6 +35,7 @@ import com.example.c001apk.constant.Constants.USER_AGENT
 import com.example.c001apk.util.ClipboardUtil.copyText
 import com.example.c001apk.util.FileUtil.copyFile
 import com.example.c001apk.util.FileUtil.createFileByDeleteOldFile
+import com.example.c001apk.view.LongImageTopCropTransformation
 import com.example.c001apk.view.FileTarget
 import com.example.c001apk.view.ninegridimageview.NineGridImageView
 import com.example.c001apk.view.ninegridimageview.indicator.CircleIndexIndicator
@@ -139,6 +140,28 @@ object ImageUtil {
                 }
                 .into(view)
         }
+    }
+
+    /** Detail large-cover pages use fit, not the grid's center crop. Local archives stay local. */
+    fun showLargeCover(view: ImageView, url: String) {
+        val localPath = url.localImagePath
+        val model: Any = if (localPath != null) File(localPath) else GlideUrl(
+            url.http2https,
+            LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
+        )
+        val gif = url.removeSuffix(".s.jpg").substringBefore('?').substringBefore('#')
+            .endsWith(".gif", ignoreCase = true)
+        val transforms = mutableListOf<com.bumptech.glide.load.Transformation<android.graphics.Bitmap>>()
+        if (!gif) transforms.add(LongImageTopCropTransformation())
+        transforms.add(FitCenter())
+        if (ResourceUtils.isNightMode(view.context.resources.configuration) && PrefManager.isColorFilter) {
+            transforms.add(ColorFilterTransformation(Color.parseColor("#2D000000")))
+        }
+        Glide.with(view).load(model)
+            .transform(*transforms.toTypedArray())
+            .diskCacheStrategy(DiskCacheStrategy.ALL)
+            .skipMemoryCache(false)
+            .into(view)
     }
 
     /**
@@ -436,6 +459,14 @@ object ImageUtil {
         }
     }
 
+    /** Same save/share/replay menu for an inline large-cover page and the fullscreen viewer. */
+    fun showImageMenu(image: ImageView, urls: List<String>, position: Int) {
+        val url = urls.getOrNull(position) ?: return
+        LivePhotoInline.stop(image)
+        showSaveImgDialog(image.context, url.removeSuffix(".s.jpg").imageUrl,
+            urls.map { it.removeSuffix(".s.jpg").imageUrl }, image)
+    }
+
     /** 所有图片共用同一查看器、原图策略、转场与长按菜单。 */
     fun startLivePhotoView(
         nineGridView: NineGridImageView,
@@ -449,7 +480,24 @@ object ImageUtil {
         imageView: ImageView,
         urlList: List<String>,
         position: Int
+    ) = startBigImgView(
+        imageView, urlList, position,
+        imageAt = { nineGridView.getImageViewAt(it) },
+        visibleImages = { nineGridView.getImageViews() },
+    )
+
+    /** Indexed thumbnail lookup also supports pagers, whose non-visible pages have no View. */
+    fun startBigImgView(
+        imageView: ImageView,
+        urlList: List<String>,
+        position: Int,
+        imageAt: (Int) -> ImageView?,
+        visibleImages: () -> List<ImageView>,
+        onPageSelected: (Int) -> Unit = {},
+        onViewerOpened: () -> Unit = {},
+        onViewerClosed: () -> Unit = {},
     ) {
+        if (position !in urlList.indices) return
         val thumbList: MutableList<String> = ArrayList()
         val originList: MutableList<String> = ArrayList()
         urlList.forEach {
@@ -459,8 +507,10 @@ object ImageUtil {
             thumbList.add(if (it.isLocalImage) it.imageUrl else it.http2https)
         }
         var currentPosition = position
+        var viewerClosed = false
         val fullscreenImages = HashMap<Int, View>()
         fun playFullscreen(index: Int) {
+            if (viewerClosed) return
             val image = fullscreenImages[index] ?: return
             val url = originList.getOrNull(index) ?: return
             if (LivePhoto.isLive(url) && PrefManager.showLivePhoto) {
@@ -476,7 +526,7 @@ object ImageUtil {
             }
             if (urlList.size != 1)
                 setIndicator(CircleIndexIndicator())
-            views(nineGridView.getImageViews().toTypedArray())
+            views(Array<View?>(urlList.size) { imageAt(it) })
             when (PrefManager.imageQuality) {
                 "auto" ->
                     if (NetWorkUtil.isWifiConnected())
@@ -500,7 +550,7 @@ object ImageUtil {
                     // Do not tear down and restart an already playing layer on the same view.
                     val previous = fullscreenImages.put(readyPosition, content)
                     if (previous === content) return
-                    previous?.let { LivePhotoInline.stop(it) }
+                    previous?.let { LivePhotoInline.unbind(it) }
                     if (readyPosition == currentPosition) {
                         content.post {
                             if (readyPosition == currentPosition && fullscreenImages[readyPosition] === content) {
@@ -516,20 +566,18 @@ object ImageUtil {
 
                 override fun onStartAnim(position: Int) {
                     // 缩略图上的视频层不能盖住全屏转场。
-                    nineGridView.getImageViews().forEach { LivePhotoInline.stop(it) }
-                    nineGridView.getImageViewAt(position)?.apply {
-                        postDelayed({
-                            this.isVisible = false
-                        }, 200)
-                    }
+                    onViewerOpened()
+                    visibleImages().forEach { LivePhotoInline.stop(it) }
+                    imageAt(position)?.isVisible = false
                 }
 
                 override fun onMojitoViewFinish(pagePosition: Int) {
-                    fullscreenImages.values.forEach { LivePhotoInline.stop(it) }
+                    viewerClosed = true
+                    fullscreenImages.values.forEach { LivePhotoInline.unbind(it) }
                     fullscreenImages.clear()
-                    nineGridView.getImageViews().forEach {
-                        it.isVisible = true
-                    }
+                    onPageSelected(pagePosition)
+                    visibleImages().forEach { it.isVisible = true }
+                    onViewerClosed()
                 }
 
                 override fun onViewPageSelected(position: Int) {
@@ -538,9 +586,8 @@ object ImageUtil {
                         currentPosition = position
                         playFullscreen(position)
                     }
-                    nineGridView.getImageViews().forEachIndexed { index, imageView ->
-                        imageView.isVisible = position != index
-                    }
+                    onPageSelected(position)
+                    visibleImages().forEach { it.isVisible = it !== imageAt(position) }
                 }
 
                 override fun onLongClick(

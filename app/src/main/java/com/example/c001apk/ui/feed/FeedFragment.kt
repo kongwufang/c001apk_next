@@ -694,6 +694,9 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
         }
         titleEdit?.let { container.addView(it) }
         container.addView(bodyEdit)
+        val photoModePicker = if (!isArticle) com.example.c001apk.ui.publish.FeedPhotoModeSelector(
+            ctx, com.example.c001apk.ui.publish.FeedPhotoMode.normalize(data.isHtmlArticle)) { }
+            .also { container.addView(it) } else null
 
         // ── 图片区：删除(×) + 上传(+) ──
         editRemainPics.clear()
@@ -795,7 +798,8 @@ class FeedFragment : BaseFragment<FragmentFeedBinding>() {
                         .toString()
                 } else {
                     form["type"] = "feed"
-                    form["is_html_article"] = "0"
+                    form["is_html_article"] = (photoModePicker?.choice
+                        ?: com.example.c001apk.ui.publish.FeedPhotoMode.normalize(data.isHtmlArticle)).toString()
                     form["message_title"] = ""
                     form["message"] = body
                 }

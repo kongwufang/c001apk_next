@@ -131,6 +131,66 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
     private var checkingDestination = false
     private var destinationApproved = false
     private var targetPicker: PublishTargetPicker? = null
+    private val photoEditorUid = com.example.c001apk.util.PrefManager.uid
+    private val photoEditorGeneration = com.example.c001apk.util.PrefManager.messageAccountGeneration
+    private var photoMode = com.example.c001apk.ui.publish.FeedPhotoMode.GRID
+    private var photoModeSelector: com.example.c001apk.ui.publish.FeedPhotoModeSelector? = null
+
+    private fun renderPhotoMode() {
+        photoModeSelector?.render(targetPicker?.destination ?: PublishDestination())
+        renderSelectedPhotos()
+    }
+
+    private fun renderSelectedPhotos() {
+        binding.imageLayout.removeAllViews()
+        val large = type != "createFeed" || resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE || com.example.c001apk.ui.publish.FeedPhotoMode.effective(
+            photoMode, targetPicker?.destination ?: PublishDestination()) == com.example.c001apk.ui.publish.FeedPhotoMode.LARGE
+        binding.imageLayout.orientation = if (large) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        binding.imageLayout.layoutParams = binding.imageLayout.layoutParams.apply {
+            height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        var row: LinearLayout? = null
+        uriList.forEachIndexed { index, uri ->
+            if (!large && index % 3 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                binding.imageLayout.addView(row)
+            }
+            val image = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(72.dp, 72.dp).apply { setMargins(4.dp, 4.dp, 4.dp, 4.dp) }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "移除第${index + 1}张图片"
+                setOnClickListener {
+                    val i = uriList.indexOf(uri)
+                    if (i >= 0) { uriList.removeAt(i); typeList.removeAt(i); md5List.removeAt(i); imageList.removeAt(i) }
+                    renderSelectedPhotos()
+                }
+            }
+            Glide.with(this).load(uri).into(image)
+            if (large) binding.imageLayout.addView(image) else row?.addView(image)
+        }
+        binding.imageLayout.isVisible = uriList.isNotEmpty()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun restorePhotoEditor(saved: Bundle?) {
+        if (saved == null || saved.getString("photoEditorUid") != photoEditorUid ||
+            saved.getLong("photoEditorGeneration", -1) != photoEditorGeneration) return
+        photoMode = com.example.c001apk.ui.publish.FeedPhotoMode.normalize(saved.getInt("photoMode", 0))
+        val uris = saved.getStringArrayList("photoUris") ?: return
+        val names = saved.getStringArrayList("photoNames") ?: return
+        val resolutions = saved.getStringArrayList("photoResolutions") ?: return
+        val md5s = saved.getStringArrayList("photoMd5") ?: return
+        val types = saved.getStringArrayList("photoTypes") ?: return
+        if (listOf(names.size, resolutions.size, md5s.size, types.size).any { it != uris.size } || uris.size > 9) return
+        uris.forEachIndexed { i, value ->
+            val uri = Uri.parse(value)
+            if (runCatching { contentResolver.openInputStream(uri)?.use { true } == true }.getOrDefault(false)) {
+                uriList.add(uri); typeList.add(types[i]); imageList.add(OSSUploadPrepareModel(names[i], resolutions[i], md5s[i]))
+                md5List.add(md5s[i].takeIf { it.matches(Regex("[0-9a-fA-F]{32}")) }?.chunked(2)?.map { it.toInt(16).toByte() }?.toByteArray())
+            }
+        }
+        renderSelectedPhotos()
+    }
 
     // 发表点评（type=rating）：product/detail 下发的评分子项
     private val ratingItems by lazy {
@@ -157,13 +217,19 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
         initEmojiPanel()
         initObserve()
         initPhotoPick()
+        restorePhotoEditor(savedInstanceState)
         initAtUser()
         if (type == "createFeed") {
             val seed = if (targetType in listOf("tag", "product_phone", "apk") && !targetId.isNullOrBlank())
                 PublishDestination(PublishTarget(targetType!!, targetId!!, title ?: intent.getStringExtra("targetTitle") ?: targetId!!))
                 else PublishDestination()
             binding.publishTargetRow.isVisible = true
-            targetPicker = PublishTargetPicker(this, binding.publishTargetRow, seed, savedInstanceState)
+            targetPicker = PublishTargetPicker(this, binding.publishTargetRow, seed, savedInstanceState) { renderPhotoMode() }
+            photoModeSelector = com.example.c001apk.ui.publish.FeedPhotoModeSelector(this, photoMode) {
+                photoMode = it
+                renderPhotoMode()
+            }.also { binding.publishTargetRow.addView(it, 0) }
+            renderPhotoMode()
         }
 
     }
@@ -200,6 +266,14 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
 
     override fun onSaveInstanceState(outState: Bundle) {
         targetPicker?.saveState(outState)
+        outState.putString("photoEditorUid", photoEditorUid)
+        outState.putLong("photoEditorGeneration", photoEditorGeneration)
+        outState.putInt("photoMode", photoMode)
+        outState.putStringArrayList("photoUris", ArrayList(uriList.map { it.toString() }))
+        outState.putStringArrayList("photoNames", ArrayList(imageList.map { it.name }))
+        outState.putStringArrayList("photoResolutions", ArrayList(imageList.map { it.resolution }))
+        outState.putStringArrayList("photoMd5", ArrayList(imageList.map { it.md5 }))
+        outState.putStringArrayList("photoTypes", ArrayList(typeList))
         outState.putBoolean("pickingTopic", pickingTopic)
         outState.putBoolean("isFromAt", isFromAt)
         super.onSaveInstanceState(outState)
@@ -244,25 +318,8 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
                             )
                             uriList.add(uri)
 
-                            val imageView = ImageView(this).apply {
-                                layoutParams = LinearLayout.LayoutParams(
-                                    (65.dp * width.toFloat() / height.toFloat()).toInt(), 65.dp
-                                ).apply {
-                                    setMargins(5.dp, 0, 0, 0)
-                                }
-                                setOnClickListener {
-                                    with(binding.imageLayout.indexOfChild(this)) {
-                                        binding.imageLayout.removeViewAt(this)
-                                        uriList.removeAt(this)
-                                        typeList.removeAt(this)
-                                        md5List.removeAt(this)
-                                        imageList.removeAt(this)
-                                        binding.imageLayout.isVisible = uriList.isNotEmpty()
-                                    }
-                                }
-                            }
-                            Glide.with(this).load(uri).into(imageView)
-                            binding.imageLayout.addView(imageView)
+                            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                            renderSelectedPhotos()
                         }
                     }.onFailure {
                         MaterialAlertDialogBuilder(this)
@@ -762,6 +819,11 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
                 ViewCompat.performHapticFeedback(view, HapticFeedbackConstantsCompat.CONFIRM)
 
             R.id.publish -> {
+                if (photoEditorUid != com.example.c001apk.util.PrefManager.uid ||
+                    photoEditorGeneration != com.example.c001apk.util.PrefManager.messageAccountGeneration) {
+                    makeToast("账号已切换，请重新打开发布页")
+                    return
+                }
                 if (type == "createFeed" && !destinationApproved) {
                     if (checkingDestination) return
                     checkingDestination = true
@@ -785,7 +847,9 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
                     viewModel.replyAndFeedData["publish_status"] =
                         if (binding.checkBox.isChecked) "1" else "0"
 
-                    targetPicker?.destination?.applyTo(viewModel.replyAndFeedData)
+                    val destination = targetPicker?.destination ?: PublishDestination()
+                    destination.applyTo(viewModel.replyAndFeedData)
+                    com.example.c001apk.ui.publish.FeedPhotoMode.applyTo(viewModel.replyAndFeedData, photoMode, destination)
 
                     if (uriList.isNotEmpty()) {
                         viewModel.onPostOSSUploadPrepare(imageList)

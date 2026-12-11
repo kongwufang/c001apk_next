@@ -8,6 +8,10 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import com.example.c001apk.BR
 import com.example.c001apk.adapter.ItemListener
+import com.example.c001apk.adapter.setGridView
+import com.bumptech.glide.Glide
+import com.example.c001apk.ui.publish.FeedPhotoMode
+import com.example.c001apk.util.LivePhotoInline
 import com.example.c001apk.constant.Constants
 import com.example.c001apk.databinding.ItemFeedArticleActionBinding
 import com.example.c001apk.databinding.ItemFeedArticleHeaderBinding
@@ -99,6 +103,18 @@ class FeedDataAdapter(
             }
             binding.extraPart.bind(data)
             binding.executePendingBindings()
+            // Do not bind the grid first: hidden grid pages would still load/play LivePhotos.
+            if (binding.videoPart.visibility == View.VISIBLE) {
+                clearGrid()
+                binding.largeCover.clear()
+            } else if (data != null && FeedPhotoMode.usesLargeCover(data.isHtmlArticle, data.entityTemplate)) {
+                clearGrid()
+                binding.largeCover.bind(data.id, data.picArr.orEmpty())
+            } else {
+                binding.largeCover.clear()
+                clearGrid()
+                setGridView(binding.multiImage, data?.pic, data?.picArr, data?.feedType)
+            }
             // 正文显式开启系统选择（长按选词、拖动手柄、原生复制菜单）。
             // 不能只依赖布局里的 textIsSelectable：部分设备上重设文本后会退回不可选择状态，
             // 表现就是评论能选、正文长按毫无反应。
@@ -107,7 +123,19 @@ class FeedDataAdapter(
                 android.text.method.ArrowKeyMovementMethod.getInstance()
         }
 
+        private fun clearGrid() {
+            binding.multiImage.getImageViews().forEach {
+                LivePhotoInline.unbind(it)
+                Glide.with(it).clear(it)
+            }
+            binding.multiImage.setUrlList(emptyList())
+            binding.multiImage.visibility = View.GONE
+        }
 
+        fun recycle() {
+            binding.largeCover.clear()
+            clearGrid()
+        }
     }
 
     /**
@@ -333,6 +361,11 @@ class FeedDataAdapter(
                 }
             }
         }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is FeedViewHolder) holder.recycle()
+        super.onViewRecycled(holder)
     }
 
     private companion object {

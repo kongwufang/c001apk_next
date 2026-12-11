@@ -23,6 +23,15 @@ object LivePhotoInline {
         (image.getTag(R.id.live_photo_session) as? Session)?.stop()
     }
 
+    /** A pager page can stay attached offscreen: remove its session, not just the video layer. */
+    fun unbind(image: View) {
+        val session = image.getTag(R.id.live_photo_session) as? Session ?: return
+        session.stop()
+        image.removeOnAttachStateChangeListener(session)
+        sessions.remove(session)
+        image.setTag(R.id.live_photo_session, null)
+    }
+
     fun replay(image: View) {
         (image.getTag(R.id.live_photo_session) as? Session)?.let { it.stop(); it.play() }
     }
@@ -59,7 +68,8 @@ object LivePhotoInline {
         private var autoStarted = false
 
         fun play() {
-            if (!PrefManager.showLivePhoto || !image.isAttachedToWindow || active) return
+            if (image.getTag(R.id.live_photo_session) !== this ||
+                !PrefManager.showLivePhoto || !image.isAttachedToWindow || active) return
             autoStarted = true
             active = true
             val request = ++generation
