@@ -33,8 +33,25 @@ class FeedPhotoPageViewTest {
         assertEquals(View.GONE, page.badge.visibility)
         assertEquals("", page.badge.text.toString())
         assertNull(page.badge.contentDescription)
-        page.bindSource("https://image.coolapk.com/a@100x1000.gif")
-        assertEquals("GIF/长图", page.badge.text.toString())
+        // Reuse the same real page across every type, with an ordinary photo between
+        // each pair: a label must neither disappear incorrectly nor bleed into the next page.
+        val cases = listOf(
+            "a@100x1000.gif" to "GIF/长图",
+            "b@400x400.GIF.s.jpg" to "GIF",
+            "c@100x1000.jpg" to "长图",
+            "d@1000x100.jpg" to "宽图",
+            "e-uhdr@1440x3168.jpg" to "HDR",
+        )
+        for ((source, expected) in cases) {
+            page.bindSource("https://image.coolapk.com/$source")
+            assertEquals(expected, page.badge.text.toString())
+            assertEquals(View.VISIBLE, page.badge.visibility)
+            assertEquals("图片性质：$expected", page.badge.contentDescription)
+            page.bindSource("https://image.coolapk.com/ordinary@640x480.jpg")
+            assertEquals(View.GONE, page.badge.visibility)
+            assertEquals("", page.badge.text.toString())
+            assertNull(page.badge.contentDescription)
+        }
         page.clearBadge()
         assertEquals(View.GONE, page.badge.visibility)
     }
