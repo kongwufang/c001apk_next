@@ -11,7 +11,7 @@ The c001apk application root already contains the existing `conf.php`, `stat_lib
 | `heartbeat_session_lib.php` | `/c001apk/heartbeat_session_lib.php` |
 | `heartbeat_register_sub/index.php` | `/c001apk/heartbeat_register_sub/index.php` |
 | `heartbeat_sub1/index.php` | `/c001apk/heartbeat_sub1/index.php` |
-| `config.example.log` | Copy/edit as `DATA_DIR . '/heartbeat_v2/config.log'` |
+| `config.example.json` | Copy/edit as `DATA_DIR . '/heartbeat_v2/config.log'` (the live file stays private) |
 | `cleanup.php` | Optional CLI-only script beside the new library |
 | `tests/` | Review/test only; keep outside production webroot |
 

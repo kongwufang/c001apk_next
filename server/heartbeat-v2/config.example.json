@@ -1,0 +1,8 @@
+{
+    "endpoint": "https://service.houlangs.cn/c001apk/heartbeat_sub1/",
+    "interval": 30,
+    "retry_count": 3,
+    "retry_interval": 5,
+    "session_ttl": 2592000,
+    "commands": []
+}
