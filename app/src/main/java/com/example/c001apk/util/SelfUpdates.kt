@@ -128,6 +128,12 @@ internal object SelfUpdates : Application.ActivityLifecycleCallbacks {
         }
     }
 
+    /** Explicit server request: refresh metadata now, while preserving an active APK transfer. */
+    suspend fun refreshFromHeartbeat(): UpdateState {
+        UpdateChecker.invalidateSnapshot()
+        return checkNow()
+    }
+
     private fun restart(manual: Boolean): CompletableDeferred<UpdateState> {
         work?.cancel()
         ready = null

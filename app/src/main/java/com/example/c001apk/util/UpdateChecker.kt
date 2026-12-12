@@ -216,6 +216,9 @@ object UpdateChecker {
 
     private const val CACHE_TTL = 60_000L
 
+    /** A heartbeat refresh explicitly asks for current metadata, bypassing the ordinary cache. */
+    internal fun invalidateSnapshot() { cached = null }
+
     /** 同一份响应 60 秒内复用：启动时自动查一次、用户点「立即检查」再查一次，只会打一次接口 */
     @Volatile
     private var cached: Snapshot? = null

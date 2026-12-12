@@ -1,0 +1,339 @@
+<?php
+/** Isolated CLI contract suite: php tests/run.php. Creates only a unique system-temp fixture root. */
+declare(strict_types=1);
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+error_reporting(E_ALL);
+set_error_handler(function ($severity, $message, $file, $line) {
+    if (!(error_reporting() & $severity)) {
+        return false;
+    }
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
+$source = dirname(__DIR__);
+$tempRoot = rtrim(sys_get_temp_dir(), '/\\') . '/hbs-v2-test-' . bin2hex(random_bytes(12));
+mkdir($tempRoot, 0700, true);
+$fixtureRoot = $tempRoot . '/c001apk';
+mkdir($fixtureRoot, 0700);
+foreach (array('conf.php', 'stat_lib.php', 'ip_lib.php') as $file) {
+    copy(__DIR__ . '/fixtures/' . $file, $fixtureRoot . '/' . $file);
+}
+copy($source . '/heartbeat_session_lib.php', $fixtureRoot . '/heartbeat_session_lib.php');
+foreach (array('heartbeat_register_sub', 'heartbeat_sub1') as $name) {
+    mkdir($fixtureRoot . '/' . $name, 0700);
+    copy($source . '/' . $name . '/index.php', $fixtureRoot . '/' . $name . '/index.php');
+}
+
+function hbst_remove_temp(string $path): void
+{
+    // Only this suite's verified generated root is ever deleted; do not follow symlinks.
+    if (!file_exists($path)) {
+        return;
+    }
+    if (!is_dir($path) || is_link($path)) {
+        unlink($path);
+        return;
+    }
+    foreach (new DirectoryIterator($path) as $file) {
+        if (!$file->isDot()) {
+            hbst_remove_temp($file->getPathname());
+        }
+    }
+    rmdir($path);
+}
+register_shutdown_function(function () use ($tempRoot) {
+    $real = realpath($tempRoot);
+    $parent = realpath(sys_get_temp_dir());
+    if ($real !== false && $parent !== false && dirname($real) === $parent && strpos(basename($real), 'hbs-v2-test-') === 0) {
+        hbst_remove_temp($real);
+    }
+});
+require $fixtureRoot . '/heartbeat_session_lib.php';
+$GLOBALS['hbs_test_touches'] = array();
+$tests = 0;
+function check($condition, string $message): void
+{
+    $GLOBALS['tests']++;
+    if (!$condition) {
+        throw new RuntimeException('FAIL: ' . $message);
+    }
+}
+function expect_status(array $response, int $status, string $message): void
+{
+    check($response['status'] === $status, $message . ' status=' . $response['status']);
+}
+function fixture_headers(string $ssaid = '1234567890abcdef', string $uid = '11111111111111111111111111111111', string $network = 'cellular'): array
+{
+    return array(
+        'REQUEST_METHOD' => 'GET',
+        'REMOTE_ADDR' => '198.51.100.9',
+        'HTTP_USER_AGENT' => 'Dalvik/2.1.0 (Linux; U; Android 15; Pixel) #Build; Google; Pixel 9; okhttp/4.12.0',
+        'HTTP_X_APP_USERRANDOMID' => $uid,
+        'HTTP_X_CLIENT_SSAID' => $ssaid,
+        'HTTP_X_CLIENT_NETWORK' => $network,
+        'HTTP_X_CLIENT_API' => '2',
+        'HTTP_X_CLIENT_IMPROVE' => '0',
+        'HTTP_X_CLIENT_VERSION' => '2.0.0',
+        'HTTP_X_CLIENT_CODE' => '10015',
+        'HTTP_X_INSTALL_SOURCE' => 'official',
+        'HTTP_X_INSTALL_ORIGIN' => 'play',
+        'HTTP_X_INSTALL_TIME' => '1700000000',
+        'HTTP_X_UPDATE_TIME' => '1700000123',
+        'HTTP_X_APP_SIGNATURE' => 'signature-is-log-only',
+        'HTTP_X_CLIENT_PLATFORM' => 'android',
+    );
+}
+function register_fixture(array $headers, float $now): array
+{
+    $response = hbs_dispatch('register', $headers, $now);
+    expect_status($response, 200, 'valid registration');
+    return $response;
+}
+function beat_fixture(string $token, float $now, array $extra = array()): array
+{
+    return hbs_dispatch('beat', array_merge(array('REQUEST_METHOD' => 'GET', 'HTTP_REQUESTID' => $token, 'REMOTE_ADDR' => '203.0.113.42'), $extra), $now);
+}
+function config_fixture(array $patch = array()): void
+{
+    hbs_storage_init();
+    hbs_atomic_json(hbs_private_dir() . '/config.log', array_replace(hbs_default_config(), $patch));
+}
+function shared_rows(): array
+{
+    $rows = array();
+    foreach (glob(DATA_DIR . '/access-*.log') ?: array() as $path) {
+        foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+            $rows[] = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+        }
+    }
+    return $rows;
+}
+function session_fixture(string $token): array
+{
+    $parts = hbs_token_parts($token);
+    return hbs_read_json(hbs_row_path('sessions', $parts['key']));
+}
+function only_command(array $response, string $type, string $id): void
+{
+    $commands = $response['body']['commands'] ?? array();
+    check(count($commands) === 1 && $commands[0]['type'] === $type && $commands[0]['id'] === $id, 'exactly one ' . $type . ' command');
+}
+
+try {
+    $now = 1800000000;
+    $headers = fixture_headers();
+    $reg = register_fixture($headers, $now);
+    $token0 = $reg['body']['requestid'];
+    check($reg['body']['code'] === 0 && $reg['body']['time'] === $now, 'register code/time');
+    check($reg['body']['endpoint'] === 'https://service.houlangs.cn/c001apk/heartbeat_sub1/', 'default full endpoint');
+    check($reg['body']['interval'] === 30 && $reg['body']['retry_count'] === 3 && $reg['body']['retry_interval'] === 5, 'default timings');
+    check(hbs_token_parts($token0) !== null && strlen($token0) === 100, 'opaque random session+nonce token');
+    check(count(shared_rows()) === 0, 'registration not counted as beat or update');
+    $registerRows = glob(hbs_private_dir() . '/register-*.log');
+    $registerLog = json_decode(trim((string) file_get_contents($registerRows[0])), true);
+    check($registerLog['src'] === 'beat_register' && $registerLog['network'] === 'cellular', 'private register src/network');
+    check(count($GLOBALS['hbs_test_touches']) === 1, 'stat touch at registration only');
+    $statBefore = hbs_read_json(DATA_DIR . '/fixture-stat.log');
+
+    $beat1 = beat_fixture($token0, $now + 1, array('HTTP_USER_AGENT' => 'curl/invalid', 'HTTP_X_CLIENT_NETWORK' => 'bad', 'HTTP_X_APP_USERRANDOMID' => 'bad'));
+    expect_status($beat1, 200, 'skinny ignores metadata headers');
+    $token1 = $beat1['body']['requestid'];
+    check($token1 !== $token0 && hbs_token_parts($token1)['id'] === hbs_token_parts($token0)['id'], 'rotation keeps random session and rotates nonce');
+    check(array_keys($beat1['body']) === array('code', 'requestid'), 'normal heartbeat exactly two fields');
+    $rows = shared_rows();
+    check(count($rows) === 1 && $rows[0]['src'] === 'beat' && $rows[0]['iv'] === 30 && $rows[0]['hb_protocol'] === 2, 'first heartbeat is online with interval marker');
+    foreach (array('uid', 'ssaid', 'ua', 'app_ver', 'app_code', 'install_source', 'install_origin', 'install_time', 'update_time', 'sig', 'network', 'api', 'improve') as $field) {
+        check($rows[0][$field] === session_fixture($token1)['meta'][$field], 'saved metadata restored ' . $field);
+    }
+    check($rows[0]['ip'] === '203.0.113.42', 'heartbeat uses current request IP');
+    check(count($GLOBALS['hbs_test_touches']) === 1, 'no full stat metadata touch each heartbeat');
+    $replay = beat_fixture($token0, $now + 2);
+    expect_status($replay, 409, 'consumed token requests registration even after lost response');
+    check($replay['body']['commands'][0]['type'] === 'register', 'consumed token register command');
+    check(count(shared_rows()) === 1 && count($GLOBALS['hbs_test_touches']) === 1, 'retry no double log or stat touch');
+    $beat2 = beat_fixture($token1, $now + 2);
+    expect_status($beat2, 200, 'immediate valid rotation no server floor');
+    $token2 = $beat2['body']['requestid'];
+    check(count(shared_rows()) === 2, 'immediate second heartbeat counted no throttle');
+    $stale = beat_fixture($token0, $now + 3);
+    expect_status($stale, 409, 'older consumed token');
+    check($stale['body']['code'] === 409 && $stale['body']['time'] === $now + 3 && $stale['body']['commands'][0]['type'] === 'register', 'stale register instruction');
+    foreach (array('', 'not-a-token', 'v2.' . str_repeat('f', 32) . '.' . str_repeat('f', 64)) as $badToken) {
+        expect_status(beat_fixture($badToken, $now + 3), 409, 'unknown/missing token');
+    }
+    expect_status(hbs_dispatch('beat', array('REQUEST_METHOD' => 'POST', 'HTTP_REQUESTID' => $token2), $now), 405, 'GET only heartbeat');
+    expect_status(hbs_dispatch('register', array_merge($headers, array('REQUEST_METHOD' => 'POST')), $now), 405, 'GET only registration');
+
+    foreach (array('', 'wifi', 'unknown', 'none', 'ethernet', 'vpn', 'CELLULAR', ' cellular') as $network) {
+        expect_status(hbs_dispatch('register', array_merge($headers, array('HTTP_X_CLIENT_NETWORK' => $network)), $now), 400, 'reject network ' . $network);
+    }
+    $missing = $headers;
+    unset($missing['HTTP_X_CLIENT_NETWORK']);
+    expect_status(hbs_dispatch('register', $missing, $now), 400, 'network mandatory');
+    foreach (array('HTTP_X_APP_USERRANDOMID' => 'bad', 'HTTP_X_CLIENT_SSAID' => '', 'HTTP_USER_AGENT' => 'Mozilla/5.0', 'HTTP_X_CLIENT_PLATFORM' => 'windows') as $key => $bad) {
+        expect_status(hbs_dispatch('register', array_replace($headers, array($key => $bad)), $now), 400, 'old registration validation ' . $key);
+    }
+    $win = fixture_headers('1234567890abcdea', str_repeat('a', 32), 'non_cellular');
+    $win['HTTP_X_CLIENT_PLATFORM'] = 'windows';
+    $win['HTTP_USER_AGENT'] = 'c001apk-flutter/1.2 Windows';
+    register_fixture($win, $now);
+
+    // Re-registration updates network/metadata, invalidates the old bearer, and retains stat first seen.
+    $headers['HTTP_X_CLIENT_NETWORK'] = 'non_cellular';
+    $headers['HTTP_X_CLIENT_VERSION'] = '2.0.1';
+    $reg2 = register_fixture($headers, $now + 4);
+    $token3 = $reg2['body']['requestid'];
+    check(hbs_token_parts($token3)['id'] !== hbs_token_parts($token2)['id'], 'registration creates new random session');
+    expect_status(beat_fixture($token2, $now + 4), 409, 'registration supersedes old current token');
+    check(session_fixture($token3)['meta']['network'] === 'non_cellular' && session_fixture($token3)['meta']['app_ver'] === '2.0.1', 'registration persists new two-state network metadata');
+    $statAfter = hbs_read_json(DATA_DIR . '/fixture-stat.log');
+    check($statBefore[$headers['HTTP_X_APP_USERRANDOMID']]['f'] === $statAfter[$headers['HTTP_X_APP_USERRANDOMID']]['f'], 'stat first seen never reset');
+
+    config_fixture(array('interval' => 0, 'retry_count' => 0, 'retry_interval' => 0, 'endpoint' => 'https://arbitrary.example.net:8443/custom/path?channel=app'));
+    $zero = beat_fixture($token3, $now + 5);
+    expect_status($zero, 200, 'zero timing heartbeat');
+    check($zero['body']['interval'] === 0 && $zero['body']['retry_count'] === 0 && $zero['body']['retry_interval'] === 0, 'zero overrides not truthy-filtered/clamped');
+    $zeroRows = shared_rows();
+    check(end($zeroRows)['iv'] === 0, 'zero interval logged exactly');
+    $zero2 = beat_fixture($zero['body']['requestid'], $now + 5);
+    expect_status($zero2, 200, 'same-second heartbeat accepted no floor');
+    check(!isset($zero2['body']['interval']), 'unchanged timing overrides omitted');
+    $dayHeaders = fixture_headers('abcabcabcabcabcd', str_repeat('b', 32), 'non_cellular');
+    config_fixture(array('interval' => 86400, 'session_ttl' => 1));
+    $day = register_fixture($dayHeaders, $now + 6);
+    check($day['body']['interval'] === 86400 && session_fixture($day['body']['requestid'])['expires_at'] >= $now + 6 + 7 * 86400, 'day interval exact with safe minimum retention');
+    $dayBeat = beat_fixture($day['body']['requestid'], $now + 6 + 86400);
+    expect_status($dayBeat, 200, 'day interval survives day sleep');
+    $dayRows = shared_rows();
+    check(end($dayRows)['iv'] === 86400, 'day interval logged exactly');
+    $touchesBeforeReplay = count($GLOBALS['hbs_test_touches']);
+    expect_status(beat_fixture($day['body']['requestid'], $now + 7 + 86400), 409, 'day consumed token requests registration');
+    check(count($GLOBALS['hbs_test_touches']) === $touchesBeforeReplay, 'day retry no stat duplicate');
+    $dailyTouch = end($GLOBALS['hbs_test_touches']);
+    check($dailyTouch['attr']['model'] === 'Google Pixel 9' && $dailyTouch['attr']['system'] === 'Android 15', 'daily stat touch rehydrates model/system');
+    check($dailyTouch['attr']['ss'] === $dayHeaders['HTTP_X_CLIENT_SSAID'], 'daily stat touch SSAID retained');
+
+    // Freshness is separate from long storage retention and uses microsecond-capable 1.5x timing.
+    $freshHeaders = fixture_headers('ee1234567890abcd', str_repeat('e', 32));
+    $clock = $now + 1000.25;
+    foreach (array(0 => 10.0, 1 => 1.5, 3 => 4.5, 30 => 45.0, 86400 => 129600.0, 172800 => 259200.0) as $interval => $ttl) {
+        config_fixture(array('interval' => $interval));
+        $freshReg = register_fixture($freshHeaders, $clock);
+        check(session_fixture($freshReg['body']['requestid'])['issued_at'] === $clock, 'fractional issued_at preserved ' . $interval);
+        $freshBefore = beat_fixture($freshReg['body']['requestid'], $clock + $ttl - 0.001);
+        expect_status($freshBefore, 200, 'token valid just before freshness boundary ' . $interval);
+        $freshReg = register_fixture($freshHeaders, $clock);
+        $rowCount = count(shared_rows());
+        expect_status(beat_fixture($freshReg['body']['requestid'], $clock + $ttl), 409, 'token expired exactly at freshness boundary ' . $interval);
+        check(count(shared_rows()) === $rowCount, 'expired token creates no heartbeat row ' . $interval);
+        $freshReg = register_fixture($freshHeaders, $clock);
+        expect_status(beat_fixture($freshReg['body']['requestid'], $clock), 200, 'first heartbeat immediate ' . $interval);
+        $clock += $ttl + 100.0;
+    }
+    config_fixture(array('interval' => 30));
+    $freshReg = register_fixture($freshHeaders, $clock);
+    config_fixture(array('interval' => 1));
+    expect_status(beat_fixture($freshReg['body']['requestid'], $clock + 1.5), 409, 'freshness uses current server config after decrease');
+    config_fixture(array('interval' => 1));
+    $freshReg = register_fixture($freshHeaders, $clock);
+    config_fixture(array('interval' => 30));
+    expect_status(beat_fixture($freshReg['body']['requestid'], $clock + 2.0), 200, 'freshness uses current server config after increase');
+    $unbounded = hbs_validate_config(array('interval' => PHP_INT_MAX, 'retry_count' => PHP_INT_MAX, 'retry_interval' => PHP_INT_MAX));
+    check($unbounded['interval'] === PHP_INT_MAX && $unbounded['retry_count'] === PHP_INT_MAX, 'no artificial timing/retry policy caps');
+    check(hbs_retention($unbounded) === PHP_INT_MAX && hbs_expiry($now, hbs_retention($unbounded)) === PHP_INT_MAX, 'retention saturates native integer overflow without altering public timings');
+    $explicitAll = hbs_validate_config(array('commands' => array(array('id' => 'all-config-schema-only', 'type' => 'broadcast', 'target' => array('all' => true)))));
+    check($explicitAll['commands'][0]['target']['all'] === true, 'explicit all audience supported; never a default or delivery test');
+
+    // All delivery tests are exact-targeted. Offline appears once; consumed-token retry only registers.
+    $commandHeaders = fixture_headers('fedcba0987654321', str_repeat('c', 32));
+    config_fixture();
+    $commandReg = register_fixture($commandHeaders, $now + 10);
+    $commandToken = $commandReg['body']['requestid'];
+    config_fixture(array('commands' => array(
+        array('id' => 'offline-unique-1', 'type' => 'offline', 'target' => array('ssaids' => array($commandHeaders['HTTP_X_CLIENT_SSAID']))),
+        array('id' => 'wrong-target', 'type' => 'exit', 'message' => 'must not appear', 'target' => array('uids' => array(str_repeat('d', 32)))),
+    )));
+    $offline = beat_fixture($commandToken, $now + 11);
+    only_command($offline, 'offline', 'offline-unique-1');
+    $offlineLogCount = count(shared_rows());
+    expect_status(beat_fixture($commandToken, $now + 12), 409, 'offline consumed token requests registration');
+    check(count(shared_rows()) === $offlineLogCount, 'offline retry no double log/control');
+    expect_status(beat_fixture($offline['body']['requestid'], $now + 13), 409, 'offline next bearer requires registration');
+    $commandReg2 = register_fixture($commandHeaders, $now + 14);
+    $afterOffline = beat_fixture($commandReg2['body']['requestid'], $now + 15);
+    check(!isset($afterOffline['body']['commands']), 'offline ID suppressed across registration');
+    foreach (array('refresh_notice', 'check_update', 'broadcast', 'exit', 'register') as $i => $type) {
+        $command = array('id' => 'case-' . $type, 'type' => $type,
+            'target' => array('uids' => array($commandHeaders['HTTP_X_APP_USERRANDOMID'])), 'title' => 'Title', 'message' => 'Message');
+        config_fixture(array('commands' => array($command)));
+        $r = register_fixture($commandHeaders, $now + 20 + $i * 10);
+        $reply = beat_fixture($r['body']['requestid'], $now + 21 + $i * 10);
+        only_command($reply, $type, $command['id']);
+        check($reply['body']['commands'][0]['message'] === 'Message' && $reply['body']['commands'][0]['title'] === 'Title', 'command text passed ' . $type);
+        check(!isset($reply['body']['commands'][0]['target']), 'no targets exposed to client');
+        expect_status(beat_fixture($r['body']['requestid'], $now + 22 + $i * 10), 409, 'command consumed token ' . $type);
+        if (in_array($type, array('exit', 'register'), true)) {
+            expect_status(beat_fixture($reply['body']['requestid'], $now + 23 + $i * 10), 409, 'terminal command session ' . $type);
+        } else {
+            $next = beat_fixture($reply['body']['requestid'], $now + 23 + $i * 10);
+            check(!isset($next['body']['commands']), 'command once on next rotation ' . $type);
+        }
+    }
+    config_fixture(array('commands' => array(
+        array('id' => 'offline-unique-2', 'type' => 'offline', 'target' => array('ssaids' => array($commandHeaders['HTTP_X_CLIENT_SSAID']))),
+    )));
+    $r = register_fixture($commandHeaders, $now + 100);
+    only_command(beat_fixture($r['body']['requestid'], $now + 101), 'offline', 'offline-unique-2');
+
+    // Invalid config fails closed instead of silently clamping or enabling an implicit audience.
+    foreach (array(
+        array('endpoint' => 'http://example.com/'),
+        array('endpoint' => '/relative/path'),
+        array('endpoint' => 'https://user:pass@example.com/path'),
+        array('interval' => -1), array('interval' => '0'),
+        array('commands' => array(array('id' => 'bad-all', 'type' => 'exit', 'target' => array('all' => 'true')))),
+        array('commands' => array(array('id' => 'empty', 'type' => 'offline', 'target' => array()))),
+        array('commands' => array(array('id' => 'a', 'type' => 'offline', 'target' => array('ssaids' => array('1234567890abcdef'))), array('id' => 'a', 'type' => 'exit', 'target' => array('uids' => array(str_repeat('1', 32)))))),
+    ) as $bad) {
+        config_fixture($bad);
+        expect_status(hbs_dispatch('register', $headers, $now + 200), 503, 'invalid config fails closed');
+    }
+    config_fixture(array('endpoint' => 'https://arbitrary.example.net:8443/custom/path?channel=app', 'interval' => 0));
+    $arbitrary = register_fixture($headers, $now + 201);
+    check($arbitrary['body']['endpoint'] === 'https://arbitrary.example.net:8443/custom/path?channel=app' && $arbitrary['body']['interval'] === 0, 'arbitrary HTTPS endpoint exact register response');
+    $future = $now + 201 + 31 * 86400;
+    expect_status(beat_fixture($arbitrary['body']['requestid'], $future), 409, 'expired session re-registers');
+    $expiredBefore = hbs_cleanup($future, false);
+    check($expiredBefore['sessions'] > 0 && $expiredBefore['identities'] > 0 && !$expiredBefore['deleted'], 'cleanup dry run reports expired rows');
+    $deleted = hbs_cleanup($future, true);
+    check($deleted['sessions'] === $expiredBefore['sessions'] && $deleted['deleted'], 'cleanup deletes only expired rows');
+    $live = register_fixture($headers, $future);
+    $cleanupAgain = hbs_cleanup($future, true);
+    check($cleanupAgain['sessions'] === 0 && $cleanupAgain['identities'] === 0, 'cleanup retains active day/zero-safe sessions');
+    expect_status(beat_fixture($live['body']['requestid'], $future + 1), 200, 'live session remains after cleanup');
+
+    // The actual wrappers use only the fixture root. CLI cannot inspect HTTP headers, but cookie stripping is executed.
+    $_SERVER = array('REQUEST_METHOD' => 'GET', 'HTTP_REQUESTID' => 'bad-token');
+    ob_start();
+    include $fixtureRoot . '/heartbeat_sub1/index.php';
+    $wrapperJson = ob_get_clean();
+    check(http_response_code() === 409 && json_decode($wrapperJson, true)['code'] === 409, 'real skinny entrypoint delegates correctly');
+    $_SERVER = $headers;
+    ob_start();
+    include $fixtureRoot . '/heartbeat_register_sub/index.php';
+    $wrapperJson = ob_get_clean();
+    check(http_response_code() === 200 && json_decode($wrapperJson, true)['endpoint'] === hbs_config()['endpoint'], 'real fixed register entrypoint delegates correctly');
+    foreach (headers_list() as $header) {
+        check(stripos($header, 'Set-Cookie:') !== 0, 'response strips bootstrap cookie');
+    }
+    foreach (array_merge(glob(DATA_DIR . '/access-*.log') ?: array(), glob(hbs_private_dir() . '/register-*.log') ?: array()) as $log) {
+        $text = (string) file_get_contents($log);
+        check(strpos($text, '"requestid"') === false && strpos($text, 'v2.') === false && strpos($text, 'current_hash') === false, 'no bearer tokens or hashes in logs');
+    }
+    echo 'PASS ' . $tests . " assertions; isolated fixture root removed at exit.\n";
+} catch (Throwable $error) {
+    fwrite(STDERR, $error->getMessage() . "\n" . $error->getTraceAsString() . "\n");
+    exit(1);
+}

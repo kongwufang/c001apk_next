@@ -26,6 +26,14 @@
         android:networkSecurityConfig="@xml/network_security_config">
 
         <activity
+            android:name=".ui.others.HeartbeatBroadcastActivity"
+            android:exported="false"
+            android:process=":heartbeat_broadcast"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.heartbeat_broadcast" />
+
+        <activity
             android:name=".ui.article.ArticlePublishActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

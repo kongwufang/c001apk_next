@@ -157,6 +157,7 @@ class MineFragment : BaseFragment<FragmentMineBinding>() {
         }
 
         viewModel.notices.observe(viewLifecycleOwner) { sideCardAdapter.setNotices(it) }
+        NoticeRepo.heartbeatRefresh.observe(viewLifecycleOwner) { viewModel.notices.value = it }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 SelfUpdates.state.collect { state ->

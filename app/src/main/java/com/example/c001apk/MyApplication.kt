@@ -41,6 +41,11 @@ class MyApplication : Application() {
         super.onCreate()
 
         context = applicationContext
+        // A server-requested exit leaves its plain-text broadcast visible in a separate process.
+        // That process must not start updates, device refreshes or a new heartbeat session.
+        val processName = if (android.os.Build.VERSION.SDK_INT >= 28) Application.getProcessName()
+            else runCatching { java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000') }.getOrNull()
+        if (processName == "$packageName:heartbeat_broadcast") return
         registerActivityLifecycleCallbacks(com.example.c001apk.util.RapidReturn)
         com.example.c001apk.util.SelfUpdates.register(this)
         // Load the installed emoji pack before the first screen in the main process.
