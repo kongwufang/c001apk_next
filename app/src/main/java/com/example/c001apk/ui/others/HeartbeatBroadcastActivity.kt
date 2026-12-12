@@ -16,28 +16,36 @@ import android.widget.TextView
 /** Plain text from the heartbeat control channel, isolated from the main app process. */
 class HeartbeatBroadcastActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
+    private var exitSourcePid: Int? = null
+    private var pendingFrame: Runnable? = null
     private val terminateSource = Runnable {
-        val pid = intent.getIntExtra(EXTRA_SOURCE_PID, -1)
+        val pid = exitSourcePid ?: return@Runnable
         if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid)
+    }
+
+    private fun scheduleExitIfRequested() {
+        if (!intent.getBooleanExtra(EXTRA_EXIT, false)) return
+        exitSourcePid = intent.getIntExtra(EXTRA_SOURCE_PID, -1)
+        val frame = Runnable { handler.post(terminateSource) }
+        pendingFrame = frame
+        window.decorView.postOnAnimation(frame)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         render()
-        if (intent.getBooleanExtra(EXTRA_EXIT, false)) {
-            // The independent window is drawn before terminating the app's main process.
-            window.decorView.postOnAnimation { handler.post(terminateSource) }
-        }
+        // The independent window is drawn before terminating the app's main process.
+        scheduleExitIfRequested()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Once accepted, an exit cannot be cancelled or have its text overwritten by a later
+        // broadcast from the same server response.
+        if (exitSourcePid != null) return
         setIntent(intent)
-        handler.removeCallbacks(terminateSource)
         render()
-        if (intent.getBooleanExtra(EXTRA_EXIT, false)) {
-            window.decorView.postOnAnimation { handler.post(terminateSource) }
-        }
+        scheduleExitIfRequested()
     }
 
     private fun render() {
@@ -68,7 +76,10 @@ class HeartbeatBroadcastActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pendingFrame?.let { window.decorView.removeCallbacks(it) }
         handler.removeCallbacks(terminateSource)
+        // Closing the broadcast before its first frame must still honor an accepted exit.
+        exitSourcePid?.let { if (it > 0 && it != Process.myPid()) Process.killProcess(it) }
         super.onDestroy()
     }
 

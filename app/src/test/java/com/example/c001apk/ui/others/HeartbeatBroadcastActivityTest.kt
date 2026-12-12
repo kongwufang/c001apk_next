@@ -40,6 +40,22 @@ class HeartbeatBroadcastActivityTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun aFollowingBroadcastCannotReplaceAnAcceptedExitFromTheSameResponse() {
+        val app = RuntimeEnvironment.getApplication()
+        HeartbeatBroadcastActivity.show(app, "退出广播", "保留这条退出信息", exit = true)
+        // Same PID is deliberately a no-op for the unit test, but the exit is still latched.
+        val original = shadowOf(app).nextStartedActivity
+        val controller = Robolectric.buildActivity(HeartbeatBroadcastActivity::class.java, original)
+            .setup().visible()
+        HeartbeatBroadcastActivity.show(app, "普通广播", "不应覆盖退出信息", exit = false)
+        controller.newIntent(shadowOf(app).nextStartedActivity)
+        val labels = texts(controller.get().window.decorView)
+        assertTrue(labels.contains("退出广播"))
+        assertTrue(labels.contains("保留这条退出信息"))
+        assertFalse(labels.contains("不应覆盖退出信息"))
+        controller.pause().stop().destroy()
+    }
+
     private fun texts(view: View): List<String> = buildList {
         if (view is TextView) add(view.text.toString())
         if (view is ViewGroup) for (i in 0 until view.childCount) addAll(texts(view.getChildAt(i)))
