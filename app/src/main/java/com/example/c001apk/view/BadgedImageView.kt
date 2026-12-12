@@ -55,6 +55,11 @@ class BadgedImageView(context: Context) : ShapeableImageView(context) {
 
     override fun draw(canvas: Canvas) {
         super.draw(canvas)
+        drawBadge(canvas)
+    }
+
+    /** The live-video overlay reuses this exact painter above its decoded frames. */
+    fun drawBadge(canvas: Canvas) {
         if (badge != null) {
             if (!badgeBoundsSet) {
                 layoutBadge()
