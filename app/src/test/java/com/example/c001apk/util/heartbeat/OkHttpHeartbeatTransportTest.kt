@@ -133,8 +133,10 @@ class OkHttpHeartbeatTransportTest {
         assertEquals("GET", request.method)
         assertEquals("/beat?region=west", request.path)
         assertEquals("current-secret", request.getHeader("requestid"))
-        assertEquals(setOf("host", "requestid"), request.headers.names().map { it.lowercase() }.toSet())
-        assertTrue(request.getHeader("Host")!!.startsWith("heartbeat.other.test:"))
+        val names = request.headers.names().map { it.lowercase() }.toSet()
+        assertEquals(setOf("requestid"), names.filterNot { it == "host" || it.startsWith(":") }.toSet())
+        assertTrue((request.getHeader("Host") ?: request.getHeader(":authority"))!!
+            .startsWith("heartbeat.other.test:"))
         assertNull(request.getHeader("User-Agent"))
         assertNull(request.getHeader("Accept-Encoding"))
         assertNull(request.getHeader("Cookie"))
@@ -145,6 +147,16 @@ class OkHttpHeartbeatTransportTest {
         assertEquals(0, events)
         assertTrue(logs.isEmpty())
         assertFalse(reply.toString().contains("next-secret"))
+    }
+
+    @Test fun http11AlsoContainsOnlyHostAndRequestId() = runBlocking {
+        val http11 = client.newBuilder().protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build()
+        server.enqueue(MockResponse().setBody("""{"code":0,"requestid":"next"}"""))
+        transport(http11).beat(endpoint(), "current")
+        val request = wire()
+        assertEquals(setOf("host", "requestid"), request.headers.names().map { it.lowercase() }.toSet())
+        assertEquals("current", request.getHeader("requestid"))
+        assertEquals(0L, request.bodySize)
     }
 
     @Test fun registrationIsAlwaysFixedHttpsAndKeepsFullIdentityIncludingNetwork() = runBlocking {
@@ -229,8 +241,16 @@ class OkHttpHeartbeatTransportTest {
         )) {
             server.enqueue(response)
             val failure = assertThrows(IOException::class.java) { runBlocking { transport().beat(endpoint(), "secret") } }
-            assertFalse(failure.toString().contains("secret"))
-            assertNull(failure.cause)
+            // Coroutine stack-trace recovery may attach a same-type exception as cause.
+            // Inspect the whole chain for leaked request/response data rather than its shape.
+            var error: Throwable? = failure
+            var depth = 0
+            while (error != null && depth++ < 8) {
+                assertFalse(error.toString().contains("secret"))
+                assertFalse(error.toString().contains("broken-json"))
+                assertFalse(error.toString().contains(endpoint().host))
+                error = error.cause
+            }
             wire()
         }
     }
