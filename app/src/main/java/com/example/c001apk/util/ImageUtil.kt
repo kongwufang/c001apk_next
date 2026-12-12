@@ -378,22 +378,21 @@ object ImageUtil {
 
     private fun showSaveImgDialog(
         context: Context, url: String, urlList: List<String>?, liveImage: View? = null,
+        replayLive: (() -> Unit)? = null,
     ) {
         MaterialAlertDialogBuilder(context).apply {
             val live = LivePhoto.isLive(url)
-            val items = arrayOf("保存图片", "保存全部图片", "图片分享", "复制图片地址") +
-                if (live) arrayOf("保存实况照片（封面和视频）", "重新播放",
-                    if (PrefManager.showLivePhoto) "关闭实况" else "开启实况") else emptyArray()
+            val items = ImageMenuItems.build(live, PrefManager.showLivePhoto)
             if (live) AppLog.i(LogModule.CARD, "LivePhoto", "FULLSCREEN long-press menu")
-            setItems(items) { _: DialogInterface?, position: Int ->
-                when (position) {
-                    0 -> {
+            setItems(items.map { it.title }.toTypedArray()) { _: DialogInterface?, position: Int ->
+                when (items[position].action) {
+                    ImageMenuItems.Action.SAVE -> {
                         CoroutineScope(Dispatchers.IO).launch {
                             saveImage(context, url, true)
                         }
                     }
 
-                    1 -> {
+                    ImageMenuItems.Action.SAVE_ALL -> {
                         CoroutineScope(Dispatchers.IO).launch {
                             if (urlList.isNullOrEmpty()) {
                                 saveImage(context, url, true)
@@ -408,7 +407,7 @@ object ImageUtil {
                         }
                     }
 
-                    2 -> {
+                    ImageMenuItems.Action.SHARE -> {
                         CoroutineScope(Dispatchers.IO).launch {
                             val index = url.lastIndexOf('/')
                             filename = url.substring(index + 1)
@@ -440,15 +439,15 @@ object ImageUtil {
                         }
                     }
 
-                    3 -> {
-                        copyText(context, url)
-                    }
-                    4 -> LivePhotoPlayer.savePair(context, url)
-                    5 -> if (liveImage != null && PrefManager.showLivePhoto) {
-                        LivePhotoInline.bind(liveImage, url, handleLongPress = false)
+                    ImageMenuItems.Action.COPY -> copyText(context, url)
+                    ImageMenuItems.Action.SAVE_LIVE -> LivePhotoPlayer.savePair(context, url)
+                    ImageMenuItems.Action.REPLAY -> if (PrefManager.showLivePhoto) {
+                        if (replayLive != null) replayLive() else if (liveImage != null) {
+                            LivePhotoInline.bind(liveImage, url, handleLongPress = false)
+                        }
                         AppLog.i(LogModule.CARD, "LivePhoto", "FULLSCREEN replay requested")
                     }
-                    6 -> {
+                    ImageMenuItems.Action.TOGGLE_LIVE -> {
                         PrefManager.showLivePhoto = !PrefManager.showLivePhoto
                         LivePhotoInline.stopAll()
                         context.makeToast(if (PrefManager.showLivePhoto) "已开启实况" else "已全局关闭实况")
@@ -506,18 +505,14 @@ object ImageUtil {
             originList.add(it.removeSuffix(".s.jpg").imageUrl)
             thumbList.add(if (it.isLocalImage) it.imageUrl else it.http2https)
         }
-        var currentPosition = position
-        var viewerClosed = false
-        val fullscreenImages = HashMap<Int, View>()
-        fun playFullscreen(index: Int) {
-            if (viewerClosed) return
-            val image = fullscreenImages[index] ?: return
-            val url = originList.getOrNull(index) ?: return
-            if (LivePhoto.isLive(url) && PrefManager.showLivePhoto) {
+        val livePages = FullscreenLivePhotoController(position, originList,
+            enabled = { PrefManager.showLivePhoto },
+            start = { index, image, url ->
                 AppLog.i(LogModule.CARD, "LivePhoto", "FULLSCREEN play after transition position=$index")
                 LivePhotoInline.bind(image, url, handleLongPress = false)
-            }
-        }
+            },
+            stop = { LivePhotoInline.unbind(it) },
+        )
         Mojito.start(imageView.context) {
             urls(thumbList, originList)
             position(position)
@@ -542,26 +537,20 @@ object ImageUtil {
                 DefaultTargetFragmentCover()
             }
             setOnMojitoListener(object : SimpleMojitoViewCallback() {
-                override fun onShowFinish(mojitoView: net.mikaelzero.mojito.MojitoView, showImmediately: Boolean) {
-                    val readyPosition = originList.indexOf(mojitoView.contentOriginUrl)
-                        .takeIf { it >= 0 } ?: currentPosition
-                    val content: View = mojitoView.contentRealView ?: return
-                    // Mojito can report completion again when the full-resolution cover arrives.
-                    // Do not tear down and restart an already playing layer on the same view.
-                    val previous = fullscreenImages.put(readyPosition, content)
-                    if (previous === content) return
-                    previous?.let { LivePhotoInline.unbind(it) }
-                    if (readyPosition == currentPosition) {
-                        content.post {
-                            if (readyPosition == currentPosition && fullscreenImages[readyPosition] === content) {
-                                playFullscreen(readyPosition)
-                            }
-                        }
-                    }
+                override fun onPageContentReady(position: Int, content: View) {
+                    livePages.ready(position, content)
+                }
+
+                override fun onPageContentUnavailable(position: Int, content: View) {
+                    livePages.unavailable(position, content)
+                }
+
+                override fun onViewPageScrollStateChanged(state: Int) {
+                    livePages.scrolling(state != androidx.viewpager.widget.ViewPager.SCROLL_STATE_IDLE)
                 }
 
                 override fun onDrag(view: net.mikaelzero.mojito.MojitoView, moveX: Float, moveY: Float) {
-                    fullscreenImages[currentPosition]?.let { LivePhotoInline.stop(it) }
+                    livePages.suspendCurrent()
                 }
 
                 override fun onStartAnim(position: Int) {
@@ -572,20 +561,14 @@ object ImageUtil {
                 }
 
                 override fun onMojitoViewFinish(pagePosition: Int) {
-                    viewerClosed = true
-                    fullscreenImages.values.forEach { LivePhotoInline.unbind(it) }
-                    fullscreenImages.clear()
+                    livePages.close()
                     onPageSelected(pagePosition)
                     visibleImages().forEach { it.isVisible = true }
                     onViewerClosed()
                 }
 
                 override fun onViewPageSelected(position: Int) {
-                    if (currentPosition != position) {
-                        fullscreenImages[currentPosition]?.let { LivePhotoInline.stop(it) }
-                        currentPosition = position
-                        playFullscreen(position)
-                    }
+                    livePages.select(position)
                     onPageSelected(position)
                     visibleImages().forEach { it.isVisible = it !== imageAt(position) }
                 }
@@ -598,9 +581,10 @@ object ImageUtil {
                     position: Int
                 ) {
                     if (fragmentActivity != null) {
-                        val content = fullscreenImages[position] ?: view
-                        content?.let { LivePhotoInline.stop(it) }
-                        showSaveImgDialog(fragmentActivity, originList[position], originList, content)
+                        val content = livePages.currentView(position) ?: view
+                        livePages.suspendCurrent()
+                        showSaveImgDialog(fragmentActivity, originList[position], originList, content,
+                            replayLive = { livePages.replay(position) })
                     } else {
                         AppLog.i(LogModule.UI, "ImageUtil", "fragmentActivity is null, skip save image")
                     }

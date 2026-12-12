@@ -417,6 +417,11 @@ class ImageMojitoFragment : Fragment(), IMojitoFragment, OnMojitoViewCallback {
     }
 
     override fun onDestroyView() {
+        _binding?.mojitoView?.contentRealView?.let { content ->
+            if (::fragmentConfig.isInitialized) {
+                ImageMojitoActivity.onMojitoListener?.onPageContentUnavailable(fragmentConfig.position, content)
+            }
+        }
         super.onDestroyView()
         _binding = null
         mImageLoader?.cancel(showView.hashCode())
@@ -459,6 +464,9 @@ class ImageMojitoFragment : Fragment(), IMojitoFragment, OnMojitoViewCallback {
     }
 
     override fun showFinish(mojitoView: MojitoView, showImmediately: Boolean) {
+        mojitoView.contentRealView?.let { content ->
+            ImageMojitoActivity.onMojitoListener?.onPageContentReady(fragmentConfig.position, content)
+        }
         ImageMojitoActivity.onMojitoListener?.onShowFinish(mojitoView, showImmediately)
         if (!showImmediately) {
             ImageMojitoActivity.hasShowedAnimMap[fragmentConfig.position] = true
