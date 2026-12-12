@@ -328,6 +328,15 @@ object NetWorkUtil {
         }
     }
 
+    /** Built-in web features keep their own navigation, independently of ordinary-link preferences. */
+    fun openInternalWeb(context: Context, url: String, title: String?) {
+        if (url.isBlank()) return
+        IntentUtil.startActivity<WebViewActivity>(context) {
+            putExtra("url", url)
+            if (!title.isNullOrEmpty()) putExtra("title", title)
+        }
+    }
+
     /** 交给系统浏览器 / 其它 App 打开 */
     private fun openOutside(context: Context, url: String) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
