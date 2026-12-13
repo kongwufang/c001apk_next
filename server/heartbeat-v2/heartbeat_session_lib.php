@@ -242,6 +242,24 @@ function hbs_ip(array $server): string
     }
 }
 
+/** Compare addresses, not textual spelling; IPv4-mapped IPv6 is the same IPv4 peer. */
+function hbs_normalize_ip(string $ip): string
+{
+    $ip = trim($ip);
+    if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+        return '';
+    }
+    $packed = inet_pton($ip);
+    if ($packed === false) {
+        return '';
+    }
+    if (strlen($packed) === 16 && substr($packed, 0, 12) === str_repeat("\x00", 10) . "\xff\xff") {
+        $packed = substr($packed, 12);
+    }
+    $canonical = inet_ntop($packed);
+    return $canonical === false ? '' : strtolower($canonical);
+}
+
 /** Return the old access-row metadata snapshot; later skinny requests never overwrite it. */
 function hbs_metadata(array $server): array
 {
@@ -426,6 +444,10 @@ function hbs_register(array $server, array $config, float $clock): array
 {
     $now = (int) floor($clock);
     $meta = hbs_metadata($server);
+    $registrationIp = hbs_normalize_ip(hbs_ip($server));
+    if ($registrationIp === '') {
+        throw new InvalidArgumentException('missing client ip');
+    }
     // Same exact installation registration replaces its session without scanning a directory.
     $identityKey = hash('sha256', $meta['ssaid'] . '|' . $meta['uid']);
     $lock = hbs_lock('identity', $identityKey);
@@ -456,6 +478,7 @@ function hbs_register(array $server, array $config, float $clock): array
             'identity_key' => $identityKey,
             'state' => 'active',
             'meta' => $meta,
+            'registration_ip' => $registrationIp,
             'created_at' => $now,
             'last_seen' => $now,
             'expires_at' => hbs_expiry($now, hbs_retention($config)),
@@ -545,6 +568,16 @@ function hbs_beat(array $server, array $config, float $clock): array
         }
         // Tokens are single-use. A consumed token always requests re-registration, even after a lost response.
         if (($session['state'] ?? '') !== 'active' || !hash_equals((string) $session['current_hash'], $parts['hash'])) {
+            return hbs_conflict($token, $now);
+        }
+        // Check the trusted client address only after verifying the bearer. A mismatched
+        // request must not consume/rotate the token, touch device statistics, or deliver commands.
+        $currentIp = hbs_normalize_ip(hbs_ip($server));
+        $registeredIp = isset($session['registration_ip']) && is_string($session['registration_ip'])
+            ? hbs_normalize_ip($session['registration_ip']) : '';
+        if ($registeredIp === '' || $currentIp === '' || $registeredIp !== $currentIp) {
+            // Pre-rule sessions have no bound IP; require one real registration rather than
+            // silently binding an arbitrary first heartbeat source.
             return hbs_conflict($token, $now);
         }
         $meta = $session['meta'];

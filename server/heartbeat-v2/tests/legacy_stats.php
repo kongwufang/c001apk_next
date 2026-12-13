@@ -120,7 +120,7 @@ try {
             // First beats carry only requestid; second beats spoof every app field as the other installation.
             $request = $round === 1 ? array() : $headers[1 - $i];
             $request = array_replace($request, array('REQUEST_METHOD' => 'GET', 'HTTP_REQUESTID' => $tokens[$i],
-                'REMOTE_ADDR' => '203.0.113.' . (20 + $i)));
+                'REMOTE_ADDR' => $device['REMOTE_ADDR']));
             if ($round === 2) { $request['HTTP_X_FORWARDED_FOR'] = '192.0.2.250'; }
             $body = legacy_call('beat', $request, $clock + $round, 200);
             legacy_check(array_keys($body) === array('code', 'requestid'), 'skinny response contract');

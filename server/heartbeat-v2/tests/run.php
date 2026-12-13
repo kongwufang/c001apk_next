@@ -68,7 +68,7 @@ function fixture_headers(string $ssaid = '1234567890abcdef', string $uid = '1111
 {
     return array(
         'REQUEST_METHOD' => 'GET',
-        'REMOTE_ADDR' => '198.51.100.9',
+        'REMOTE_ADDR' => '203.0.113.42',
         'HTTP_USER_AGENT' => 'Dalvik/2.1.0 (Linux; U; Android 15; Pixel) #Build; Google; Pixel 9; okhttp/4.12.0',
         'HTTP_X_APP_USERRANDOMID' => $uid,
         'HTTP_X_CLIENT_SSAID' => $ssaid,
@@ -321,6 +321,75 @@ try {
     $cleanupAgain = hbs_cleanup($future, true);
     check($cleanupAgain['sessions'] === 0 && $cleanupAgain['identities'] === 0, 'cleanup retains active day/zero-safe sessions');
     expect_status(beat_fixture($live['body']['requestid'], $future + 1), 200, 'live session remains after cleanup');
+
+    // IP binding: source identity comes from the trusted helper, not the ESA origin peer or
+    // caller-controlled device headers. All writes below remain inside this isolated fixture.
+    $ipClock = $future + 100;
+    $ipHeaders = fixture_headers('ab12cd34ef56ab78', str_repeat('9', 32));
+    $ipHeaders['REMOTE_ADDR'] = '192.0.2.1';
+    $ipHeaders['HTTP_ALI_REAL_CLIENT_IP'] = '198.51.100.10';
+    $ipHeaders['HTTP_X_FORWARDED_FOR'] = '203.0.113.1, 198.51.100.10';
+    config_fixture();
+    $ipReg = register_fixture($ipHeaders, $ipClock);
+    $ipToken = $ipReg['body']['requestid'];
+    check(session_fixture($ipToken)['registration_ip'] === '198.51.100.10', 'registration binds trusted actual IP');
+    $same = beat_fixture($ipToken, $ipClock + 1, array('REMOTE_ADDR' => '192.0.2.200',
+        'HTTP_ALI_REAL_CLIENT_IP' => '198.51.100.10', 'HTTP_X_FORWARDED_FOR' => '203.0.113.99, 198.51.100.10',
+        'HTTP_X_REAL_IP' => '198.51.100.77'));
+    expect_status($same, 200, 'changing origin peer and spoofed proxy prefix does not change actual IP');
+    $ipToken = $same['body']['requestid'];
+    $rowCount = count(shared_rows()); $touchCount = count($GLOBALS['hbs_test_touches']);
+    $beforeChangedIp = session_fixture($ipToken);
+    $changed = beat_fixture($ipToken, $ipClock + 2, array('HTTP_ALI_REAL_CLIENT_IP' => '198.51.100.11',
+        'HTTP_X_FORWARDED_FOR' => '198.51.100.10'));
+    expect_status($changed, 409, 'changed actual IP requires registration');
+    check($changed['body']['commands'][0]['type'] === 'register' && !isset($changed['body']['requestid']), 'IP mismatch returns existing register protocol without new token');
+    check(session_fixture($ipToken) === $beforeChangedIp, 'IP rejection never consumes token or changes registered device');
+    check(count(shared_rows()) === $rowCount && count($GLOBALS['hbs_test_touches']) === $touchCount, 'IP rejection does not count heartbeat or touch installation stats');
+    $ipHeaders['HTTP_ALI_REAL_CLIENT_IP'] = '198.51.100.11';
+    $ipReg2 = register_fixture($ipHeaders, $ipClock + 3);
+    check(session_fixture($ipReg2['body']['requestid'])['registration_ip'] === '198.51.100.11', 'new registration rebinds actual IP');
+    expect_status(beat_fixture($ipReg2['body']['requestid'], $ipClock + 4,
+        array('HTTP_ALI_REAL_CLIENT_IP' => '198.51.100.11')), 200, 'new IP registration immediately online');
+    expect_status(beat_fixture($ipToken, $ipClock + 4,
+        array('HTTP_ALI_REAL_CLIENT_IP' => '198.51.100.10')), 409, 'old session remains superseded after IP re-registration');
+    $ipRows = shared_rows();
+    check(end($ipRows)['ip'] === '198.51.100.11' && end($ipRows)['ssaid'] === $ipHeaders['HTTP_X_CLIENT_SSAID'], 'accepted new IP writes original device to legacy log');
+
+    // Existing pre-rule sessions cannot silently accept an arbitrary source as their binding.
+    $legacyReg = register_fixture($ipHeaders, $ipClock + 5);
+    $legacyToken = $legacyReg['body']['requestid']; $legacySession = session_fixture($legacyToken);
+    unset($legacySession['registration_ip']);
+    hbs_atomic_json(hbs_row_path('sessions', hbs_token_parts($legacyToken)['key']), $legacySession);
+    $rowCount = count(shared_rows());
+    $legacyReply = beat_fixture($legacyToken, $ipClock + 6, array('HTTP_ALI_REAL_CLIENT_IP' => '198.51.100.11'));
+    expect_status($legacyReply, 409, 'pre-rule unbound session migrates by registration');
+    check($legacyReply['body']['commands'][0]['type'] === 'register' && count(shared_rows()) === $rowCount, 'migration command creates no beat row');
+
+    $v6Headers = fixture_headers('1234abcd5678ef90', str_repeat('8', 32));
+    $v6Headers['REMOTE_ADDR'] = '2001:0db8:0000:0000:0000:0000:0000:0001';
+    $v6Reg = register_fixture($v6Headers, $ipClock + 7);
+    check(session_fixture($v6Reg['body']['requestid'])['registration_ip'] === '2001:db8::1', 'IPv6 binding canonicalized');
+    $v6Beat = beat_fixture($v6Reg['body']['requestid'], $ipClock + 8, array('REMOTE_ADDR' => '2001:DB8::1'));
+    expect_status($v6Beat, 200, 'IPv6 case and compressed spelling stay same address');
+    expect_status(beat_fixture($v6Beat['body']['requestid'], $ipClock + 9,
+        array('REMOTE_ADDR' => '2001:db8::2')), 409, 'different IPv6 address requires registration');
+    $mappedHeaders = fixture_headers('ffeeddccbbaa9876', str_repeat('7', 32));
+    $mappedHeaders['REMOTE_ADDR'] = '::ffff:203.0.113.42';
+    $mappedReg = register_fixture($mappedHeaders, $ipClock + 10);
+    check(session_fixture($mappedReg['body']['requestid'])['registration_ip'] === '203.0.113.42', 'mapped IPv4 normalized to IPv4');
+    $mappedBeat = beat_fixture($mappedReg['body']['requestid'], $ipClock + 11);
+    expect_status($mappedBeat, 200, 'mapped IPv4 and IPv4 are equivalent peers');
+    expect_status(beat_fixture($mappedBeat['body']['requestid'], $ipClock + 12, array('REMOTE_ADDR' => '')), 409, 'unknown heartbeat IP requires registration');
+    $missingIp = fixture_headers(); $missingIp['REMOTE_ADDR'] = '';
+    expect_status(hbs_dispatch('register', $missingIp, $ipClock + 13), 400, 'registration cannot create an unbound session');
+    $xffHeaders = fixture_headers('9876abcd1234ef56', str_repeat('6', 32));
+    $xffHeaders['HTTP_X_FORWARDED_FOR'] = '192.0.2.44, 203.0.113.8';
+    $xffReg = register_fixture($xffHeaders, $ipClock + 14);
+    expect_status(beat_fixture($xffReg['body']['requestid'], $ipClock + 15,
+        array('REMOTE_ADDR' => '192.0.2.222', 'HTTP_X_FORWARDED_FOR' => '198.51.100.77, 203.0.113.8')), 200,
+        'XFF last-address fallback tolerates origin peer and prefix changes');
+    check(hbs_normalize_ip('garbage') === '' && hbs_normalize_ip('') === '', 'invalid addresses cannot form a binding');
 
     // The actual wrappers use only the fixture root. CLI cannot inspect HTTP headers, but cookie stripping is executed.
     $_SERVER = array('REQUEST_METHOD' => 'GET', 'HTTP_REQUESTID' => 'bad-token');

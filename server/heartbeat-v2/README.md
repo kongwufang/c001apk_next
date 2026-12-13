@@ -50,6 +50,14 @@ The default successful HTTP 200 response is:
 
 Registering the same exact `(ssaid, uid)` installation supersedes its old session. A lost registration response can be recovered by registering again. Command delivery IDs persist across that registration to prevent repeated `offline`/`register` reconnect loops. Another UID has a separate installation identity. Registration is not an online heartbeat; the client sends the first skinny heartbeat **immediately** after successful registration.
 
+### Registered client IP binding
+
+Registration stores a private `registration_ip` obtained from the existing trusted `cdn_client_ip()` helper (ESA `Ali-Real-Client-IP`, then the last validated X-Forwarded-For address, then the direct peer). Origin-node address changes do not count as client IP changes when the forwarded real-client address remains the same.
+
+After verifying a live bearer, every heartbeat compares its current real IP with that binding. A different or unavailable address returns HTTP 409 with the existing `register` command, with no token rotation, heartbeat log, statistics touch, or queued command delivery. The client re-registers normally and the new session binds the new IP. It continues to send only `requestid`; no IP request header is added.
+
+Comparison canonicalizes IPv6 case/compression and treats IPv4-mapped IPv6 as the same IPv4 address. Different addresses, including IPv4/IPv6 family changes or IPv6 privacy-address changes, require registration. An existing session created before this rule has no binding and receives one registration challenge on its next heartbeat, rather than trusting the first sender as its registered IP. Registration without a valid real IP returns 400.
+
 ### Skinny heartbeat and freshness
 
 `GET` the complete configured endpoint with just the **`requestid` application header**. Normal HTTP transport headers may exist; UA, signature, network, metadata headers, query parameters, body, and cookies are not required for authentication. The token is not accepted from a query parameter, `Authorization`, `X-Request-Id`, or `X-Requestid` alias.
