@@ -1128,14 +1128,6 @@ $__onlineScopeLabel = $__online['scope'] === 'all' ? '全部'
         : ($__onlineTab === 'nosig' ? '未上报签名' : '支线 ' . substr($__onlineTab, 0, 12)));
 ?>
 <div class="cards">
-    <div class="card" id="online-card" data-online-tab="<?= h($__onlineTab) ?>">
-        <div role="status" aria-live="polite" aria-atomic="true">
-            <div class="v" id="online-count"><?= $__online['available'] ? number_format($__online['online_count']) : '--' ?></div>
-            <div class="k">当前在线（<?= h($__onlineScopeLabel) ?>）</div>
-            <div class="online-note" id="online-state"><?= $__online['available'] ? '实时' : '实时数据暂不可用' ?></div>
-        </div>
-        <div class="online-note">仅新版心跳 · 实时 · 每5秒刷新</div>
-    </div>
     <div class="card"><div class="v"><?= number_format((int) $__cInstalls) ?></div><div class="k"><?= $__isBranch ? '该支线装机量' : '总装机量' ?></div></div>
     <div class="card"><div class="v"><?= number_format((int) $__c24) ?></div><div class="k">24 小时内活跃</div></div>
     <div class="card"><div class="v"><?= $__notSplit ? '—' : number_format((int) $newToday) ?></div><div class="k">今日新增</div></div>
@@ -1145,6 +1137,17 @@ $__onlineScopeLabel = $__online['scope'] === 'all' ? '全部'
 <!-- 心跳侧（2026-10-25 ✓）-->
 <div class="card"><div class="v"><?= h($fmtDuration((int) $__cPlay)) ?></div><div class="k"><?= $__notSplit ? '该支线24h活跃时长' : '所有用户24h活跃时长' ?></div></div>
 <div class="card"><div class="v"><?= $__isBranch ? '1' : number_format($branchCount) ?></div><div class="k"><?= $__isBranch ? '支线条数' : '分支数' ?></div></div>
+</div>
+
+<div class="cards">
+    <div class="card" id="online-card" data-online-tab="<?= h($__onlineTab) ?>">
+        <div role="status" aria-live="polite" aria-atomic="true">
+            <div class="v" id="online-count"><?= $__online['available'] ? number_format($__online['online_count']) : '--' ?></div>
+            <div class="k">当前在线（<?= h($__onlineScopeLabel) ?>）</div>
+            <div class="online-note" id="online-state"><?= $__online['available'] ? '实时' : '实时数据暂不可用' ?></div>
+        </div>
+        <div class="online-note">仅新版心跳 · 实时 · 每5秒刷新</div>
+    </div>
 </div>
 
 <section>
