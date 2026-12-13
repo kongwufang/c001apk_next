@@ -34,6 +34,9 @@ function hbr_new_interval(): ?int
 function hbr_read_row(string $path): ?array
 {
     if (!is_file($path)) {
+        if (!is_executable(dirname($path)) || file_exists($path) || is_link($path)) {
+            throw new RuntimeException('Live heartbeat storage inaccessible');
+        }
         return null;
     }
     $raw = @file_get_contents($path);
@@ -90,12 +93,31 @@ function hbr_online_snapshot(?float $clock = null): array
     $ttl = $interval === 0 ? 10.0 : (float) $interval * 1.5;
     $identitiesDir = hbr_private_dir() . '/identities';
     if (!is_dir($identitiesDir)) {
+        // Only an accessible, genuinely uninitialized store means zero. An inaccessible
+        // parent must not be confused with a missing directory by stat()/is_dir().
+        $parent = hbr_private_dir();
+        if (!is_dir($parent) || !is_readable($parent) || !is_executable($parent)
+            || file_exists($identitiesDir) || is_link($identitiesDir)) {
+            return hbr_unavailable($began, $interval);
+        }
         return array('available' => true, 'online_count' => 0, 'observed_at' => $began,
             'interval' => $interval, 'branches' => array());
     }
-    $paths = glob($identitiesDir . '/*/*.log');
-    if ($paths === false) {
+    if (!is_readable($identitiesDir) || !is_executable($identitiesDir)) {
         return hbr_unavailable($began, $interval);
+    }
+    // glob can silently skip inaccessible shards even with GLOB_ERR on some platforms.
+    $shards = @scandir($identitiesDir, SCANDIR_SORT_NONE);
+    if ($shards === false) { return hbr_unavailable($began, $interval); }
+    $paths = array();
+    foreach ($shards as $shard) {
+        if (!preg_match('/^[a-f0-9]{2}$/D', $shard)) { continue; }
+        $dir = $identitiesDir . '/' . $shard;
+        $entries = is_executable($dir) ? @scandir($dir, SCANDIR_SORT_NONE) : false;
+        if ($entries === false) { return hbr_unavailable($began, $interval); }
+        foreach ($entries as $entry) {
+            if (preg_match('/^[a-f0-9]{64}\.log$/D', $entry)) { $paths[] = $dir . '/' . $entry; }
+        }
     }
     // Only aggregate a deduplicated device and signature in memory; never return identifiers.
     $devices = array();

@@ -42,6 +42,8 @@ function hbrt_beat(string $token, float $clock): string {
 }
 try {
     hbrt_check(hbr_new_interval() === 30, 'Independent new default');
+    hbrt_check(!hbr_online_snapshot(1000.0)['available'], 'Missing storage root is not a healthy zero');
+    hbs_storage_init();
     $empty = hbr_online_snapshot(1000.0); hbrt_check($empty['available'] && $empty['online_count'] === 0, 'Empty installation is zero');
     hbrt_config();
     mkdir($temp . '/heartbeat'); file_put_contents($temp . '/heartbeat/beat.json', '{"interval":777}');
@@ -95,6 +97,17 @@ try {
     $bad = hbr_online_snapshot($clock + 8); hbrt_check(!$bad['available'] && $bad['online_count'] === null, 'Corrupt row not misleading0');
     file_put_contents($path, $saved);
     hbrt_check(hbr_online_snapshot($clock + 8)['online_count'] === 2, 'Storage restored live snapshot immediately');
+    if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
+        $shard = dirname(hbs_row_path('identities', hash('sha256', $b['HTTP_X_CLIENT_SSAID'] . '|' . $b['HTTP_X_APP_USERRANDOMID'])));
+        foreach (array($shard, hbs_private_dir() . '/identities', dirname($path)) as $dir) {
+            chmod($dir, 0000); clearstatcache();
+            try {
+                $bad = hbr_online_snapshot($clock + 8);
+                hbrt_check(!$bad['available'] && $bad['online_count'] === null, 'Inaccessible storage cannot undercount');
+            } finally { chmod($dir, 0700); clearstatcache(); }
+        }
+        hbrt_check(hbr_online_snapshot($clock + 8)['online_count'] === 2, 'Restored permissions recover immediately');
+    }
     echo 'PASS ' . $checks . " assertions; uncached online runtime/config; isolated fixture removed.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . "\n" . $error->getTraceAsString() . "\n"); exit(1);
