@@ -372,10 +372,38 @@ function hbs_log(string $path, array $row): void
 {
     $json = json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
     hbs_mkdir(dirname($path));
-    if (@file_put_contents($path, $json, FILE_APPEND | LOCK_EX) === false) {
+    // The old heartbeat uses FILE_APPEND|LOCK_EX on this same inode. Match that lock,
+    // keep it for the entire line, and handle partial writes without interleaving rows.
+    $handle = @fopen($path, 'ab');
+    if ($handle === false) {
         throw new RuntimeException('log unavailable');
     }
-    @chmod($path, 0600);
+    $locked = false;
+    $initialSize = null;
+    try {
+        if (!flock($handle, LOCK_EX)) { throw new RuntimeException('log lock unavailable'); }
+        $locked = true;
+        $info = fstat($handle);
+        if ($info === false) { throw new RuntimeException('log size unavailable'); }
+        $initialSize = $info['size'];
+        $offset = 0;
+        $length = strlen($json);
+        while ($offset < $length) {
+            $written = fwrite($handle, substr($json, $offset));
+            if ($written === false || $written === 0) { throw new RuntimeException('log write failed'); }
+            $offset += $written;
+        }
+        if (!fflush($handle)) { throw new RuntimeException('log flush failed'); }
+        @chmod($path, 0600);
+    } catch (Throwable $error) {
+        // A failed short append must not leave a half-line that a later legacy writer joins.
+        // No other writer can have appended since initialSize while this inode remains locked.
+        if ($locked && $initialSize !== null) { @ftruncate($handle, $initialSize); @fflush($handle); }
+        throw $error;
+    } finally {
+        if ($locked) { flock($handle, LOCK_UN); }
+        fclose($handle);
+    }
 }
 
 function hbs_access_row(array $meta, array $server, int $now, int $interval, string $src): array

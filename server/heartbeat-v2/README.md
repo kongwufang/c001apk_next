@@ -180,6 +180,12 @@ Default row retention is 30 idle days and slides on accepted heartbeats. Increas
 
 `php cleanup.php` performs a dry run. `php cleanup.php --delete` removes only expired session/identity rows under locks. Directory scanning exists only in explicit CLI maintenance, never in a request handler. Operator-managed daily cron is suitable after review; this package creates no scheduled task. Lock files stay stable. Register/access logs follow the site's separate retention policy. If a process dies between persisting consumption and appending the independent legacy access log, it can lose that one statistics row; retry cannot append a duplicate. This file implementation does not claim a transaction across separate legacy logs and private rows.
 
+## Independent configuration and live statistics
+
+Legacy `heartbeat/beat.json` and private new `data/heartbeat_v2/config.log` remain separate sources. The statistics reader now takes its current interval from the new config while retaining each historical row's recorded `iv` (and legacy-only fallback for incomplete legacy rows). `heartbeat_runtime_lib.php` reads current valid new sessions without the half-hour aggregate cache; `stats.php?format=online` and a visible-page five-second card display SSAID-deduplicated current online devices. See sibling `server/heartbeat-v2-stats/README.md` for exact eligibility, deployment, privacy, cache and concurrency contracts.
+
+The new log writer uses the same inode `LOCK_EX` as legacy appenders for a complete line and rolls back its own short failed append. Statistics readers capture committed complete-line prefixes briefly under `LOCK_SH`; parsing historical files never holds the append lock for the whole scan.
+
 ## Existing statistics compatibility
 
 Registration calls existing `stat_touch(uid, stat_ip_key(ip), fullAttrs)` to preserve unchanged new-user quota, first-seen, retention, and SSAID rules. Heartbeats call it at most once per calendar day with the **complete saved model/system/version/source/SSAID**, including installations previously quota blocked. Skinny requests never overwrite old attributes with empty metadata. Registering does not reset first-seen. Counting each heartbeat in access logs is separate from this daily aggregate metadata touch.

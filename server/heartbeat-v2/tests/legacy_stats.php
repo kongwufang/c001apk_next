@@ -156,7 +156,7 @@ try {
         'update_users' => 0, 'accept_update_users' => 0, 'branch_users' => 2, 'nosig_users' => 0) as $key => $value) {
         legacy_check($stats[$key] === $value, 'real stat_access_scan ' . $key);
     }
-    legacy_check($stats['interval'] === 60 && $stats['play_seconds'] === 4 * 3, 'v2 row intervals override legacy fallback');
+    legacy_check($stats['interval'] === 3 && $stats['play_seconds'] === 4 * 3, 'new configured interval displayed while recorded row intervals preserve history');
     legacy_check($stats['app_vers'] === array('2.0.0' => 1, '2.0.1' => 1), 'real reader version population');
     legacy_check($stats['timeline']['installs'] === 2, 'real timeline device population');
     $branches = array_column($stats['branches'], null, 'sig');

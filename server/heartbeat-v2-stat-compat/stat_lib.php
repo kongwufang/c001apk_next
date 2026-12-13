@@ -39,6 +39,10 @@ if (isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) 
  */
 
 require_once __DIR__ . '/conf.php';
+// Optional, side-effect-free runtime helpers; never bootstrap the heartbeat endpoint here.
+if (is_file(__DIR__ . '/heartbeat_runtime_lib.php')) {
+    require_once __DIR__ . '/heartbeat_runtime_lib.php';
+}
 
 /** 保留天数：超过这么多天没请求的 ID 视为已卸载，扣出装机量并删除 */
 define('STAT_RETENTION_DAYS', 60);
@@ -81,48 +85,83 @@ function stat_read_json_fh($fh)
     return is_array($data) ? $data : array();
 }
 
-/** 原地覆盖写回（调用方需持锁） */
-function stat_write_json_fh($fh, $data)
+/** Write every byte; a short/zero write must never be reported as success. */
+function stat_write_all($fh, $text)
 {
-    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if ($json === false) {
-        return false;
+    $length = strlen($text);
+    $offset = 0;
+    while ($offset < $length) {
+        $written = fwrite($fh, substr($text, $offset));
+        if ($written === false || $written === 0) {
+            return false;
+        }
+        $offset += $written;
     }
-    if (ftruncate($fh, 0) === false) {
-        return false;
-    }
-    rewind($fh);
-    fwrite($fh, $json);
-    fflush($fh);
     return true;
 }
 
-/** 整文件读 JSON 对象（history / ipquota 这类小文件用） */
-function stat_read_json_file($file)
+/** 原地覆盖写回（调用方需持锁；保留 quota/ID 锁定的原 inode） */
+function stat_write_json_fh($fh, $data)
 {
-    if (!is_file($file)) {
-        return array();
+    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false || fseek($fh, 0) !== 0 || ftruncate($fh, 0) === false) {
+        return false;
     }
-    $raw = @file_get_contents($file);
-    if ($raw === false || trim($raw) === '') {
-        return array();
-    }
-    $data = json_decode($raw, true);
-    return is_array($data) ? $data : array();
+    return stat_write_all($fh, $json) && fflush($fh);
 }
 
-/** 整文件写 JSON 对象（先写临时文件再 rename，避免读到大半截文件） */
+/** 整文件读 JSON 对象；也与 quota/ID 的原地 LOCK_EX 写入互斥。 */
+function stat_read_json_file($file)
+{
+    $fh = @fopen($file, 'rb');
+    if ($fh === false) {
+        return array();
+    }
+    try {
+        if (!flock($fh, LOCK_SH)) {
+            return array();
+        }
+        return stat_read_json_fh($fh);
+    } finally {
+        flock($fh, LOCK_UN);
+        fclose($fh);
+    }
+}
+
+/** Atomic replacement only: do not use this for a quota/ID read-modify-write under an inode lock. */
 function stat_write_json_file($file, $data)
 {
     $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($json === false) {
         return false;
     }
-    $tmp = $file . '.tmp';
-    if (@file_put_contents($tmp, $json, LOCK_EX) === false) {
+    try {
+        // Every writer owns a unique same-directory temporary; .log stays blocked by the vhost.
+        $tmp = $file . '.' . bin2hex(random_bytes(12)) . '.tmp.log';
+    } catch (Exception $error) {
         return false;
     }
-    return @rename($tmp, $file);
+    $fh = @fopen($tmp, 'xb');
+    if ($fh === false) {
+        return false;
+    }
+    $renamed = false;
+    try {
+        if (!stat_write_all($fh, $json) || !fflush($fh)) {
+            return false;
+        }
+        fclose($fh);
+        $fh = null;
+        $renamed = @rename($tmp, $file);
+        return $renamed;
+    } finally {
+        if (is_resource($fh)) {
+            fclose($fh);
+        }
+        if (!$renamed) {
+            @unlink($tmp); // Only this writer's exclusive-create path can be removed.
+        }
+    }
 }
 
 /**
@@ -286,8 +325,8 @@ function stat_history_read()
  * 1. **欢迎活跃总时长**
  *    = 心跳被请求到的次数 × 服务器要求的间隔时长
  *    （用户原话：「算法是心跳接口被请求到的次数*服务器要求的间隔时长」✓）
- *    ⚠️ 用**当前** beat.json 的 interval ✗ 不追溯历史间隔 ✗
- *      （用户就是这么定的 ✓ 历史间隔没记录 ✗）
+ *    优先使用日志当时记录的 iv；缺失时按协议使用各自配置兜底。
+ *    当前展示间隔只读新心跳的私有配置，不改写旧日志的计算口径。
  *
  * 2. **接受更新的用户数量**
  *    = 同时出现过 `src=update` 和 `src=beat` 的用户数 ✓
@@ -305,35 +344,93 @@ function stat_history_read()
  * - 读**全部** access 日志 ✓（活跃总时长是累计值 ✓）
  *   ⇒ 第一次算会慢一点 ✓ 之后走 30 分钟缓存 ✓
  */
-/** V2 has no legacy 30s/day policy window. Legacy rows retain their historical fallback. */
-function stat_heartbeat_seconds(array $row, int $fallback): int
+/** Read only the new private interval, without loading endpoint/config validation side effects. */
+function stat_new_heartbeat_interval(): int
+{
+    if (function_exists('hbr_new_interval')) {
+        $value = hbr_new_interval();
+    } else {
+        // Isolated copies/older installations may not have the optional runtime library yet.
+        $config = stat_read_json_file(rtrim((string) DATA_DIR, '/\\') . '/heartbeat_v2/config.log');
+        $value = $config['interval'] ?? null;
+    }
+    return is_int($value) && $value >= 0 ? $value : 30;
+}
+
+/** V2 has no legacy 30s/day policy window. The two-argument legacy API remains unchanged. */
+function stat_heartbeat_seconds(array $row, int $fallback, ?int $newFallback = null): int
 {
     $value = $row['iv'] ?? null;
-    if (($row['hb_protocol'] ?? null) === 2 && is_int($value) && $value >= 0) {
+    $isV2 = ($row['hb_protocol'] ?? null) === 2;
+    if ($isV2 && is_int($value) && $value >= 0) {
         return $value;
     }
     $iv = (int) ($value ?? 0);
-    return ($iv >= 30 && $iv <= 86400) ? $iv : $fallback;
+    if ($iv >= 30 && $iv <= 86400) {
+        return $iv;
+    }
+    return $isV2 && $newFallback !== null ? $newFallback : $fallback;
+}
+
+/**
+ * Yield complete lines from a single append-only access file's committed prefix.
+ * LOCK_SH waits for an in-flight LOCK_EX append, then freezes only its byte length.
+ * The already-committed prefix never changes, so chunk reads and all parsing happen
+ * outside the lock: a full history scan must not hold up legacy heartbeat writers.
+ * Each file is a separate snapshot, not a global point-in-time view; caches converge
+ * on the next scan. Appends past the captured size and unterminated tails wait too.
+ */
+function stat_access_lines($file): iterable
+{
+    $fh = @fopen($file, 'rb');
+    if ($fh === false) {
+        return;
+    }
+    try {
+        if (!flock($fh, LOCK_SH)) {
+            return;
+        }
+        $info = fstat($fh);
+        flock($fh, LOCK_UN);
+        if ($info === false || !isset($info['size'])) {
+            return;
+        }
+        $remaining = $info['size'];
+        $pending = '';
+        while ($remaining > 0) {
+            $chunk = fread($fh, min(65536, $remaining));
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            $remaining -= strlen($chunk);
+            $pending .= $chunk;
+            $start = 0;
+            while (($end = strpos($pending, "\n", $start)) !== false) {
+                yield substr($pending, $start, $end - $start + 1);
+                $start = $end + 1;
+            }
+            $pending = substr($pending, $start);
+        }
+        // A valid-looking JSON tail without its terminating newline is not committed.
+    } finally {
+        fclose($fh);
+    }
 }
 
 function stat_access_scan($now = null)
 {
     $now = $now ?? time();
-    // 当前服务器要求的间隔（和 heartbeat/index.php 同一份 beat.json ✓）
-    $interval = 60;
-    // 线上布局：c001apk/{heartbeat/beat.json, data/, stat_lib.php}
-    //   ⚠️ dirname(STAT_ID_DIR) 是 data/ 的子目录算错 ⇒ 直接用 __DIR__ ✓（stat_lib 就在 c001apk/）
-    $bf = __DIR__ . '/heartbeat/beat.json';
-    if (is_file($bf)) {
-        $raw = @file_get_contents($bf);
-        $j = $raw === false ? null : json_decode($raw, true);
-        if (is_array($j) && isset($j['interval'])) {
-            $n = (int) $j['interval'];
-            if ($n >= 30 && $n <= 86400) {
-                $interval = $n;
-            }
+    // Legacy missing/invalid iv rows must keep their old beat.json fallback forever.
+    $legacyInterval = 60;
+    $legacyConfig = stat_read_json_file(__DIR__ . '/heartbeat/beat.json');
+    if (isset($legacyConfig['interval'])) {
+        $n = (int) $legacyConfig['interval'];
+        if ($n >= 30 && $n <= 86400) {
+            $legacyInterval = $n;
         }
     }
+    // Current display and only missing v2 iv use the isolated new configuration.
+    $interval = stat_new_heartbeat_interval();
 
     // ★ 官方签名白名单（2026-10-25 加 ✓）
     //   用户原话：「我自己发行的 app 签名上报的就是 9e7692d0d3f9…为什么会被归为下游分支那一栏？」
@@ -412,11 +509,7 @@ function stat_access_scan($now = null)
     foreach ($files as $f) {
         $logDay = substr(basename($f), 7, 8);
         if (preg_match('/^[0-9]{8}$/', $logDay)) { $logDays[$logDay] = 0; }
-        $fh = @fopen($f, 'r');
-        if ($fh === false) {
-            continue;
-        }
-        while (($line = fgets($fh)) !== false) {
+        foreach (stat_access_lines($f) as $line) {
             $line = trim($line);
             if ($line === '') {
                 continue;
@@ -445,7 +538,7 @@ function stat_access_scan($now = null)
                 if (!isset($deviceBeats[$ss])) { $deviceBeats[$ss] = array('play' => 0, 'hourly' => array(), 'beats' => 0); }
                 $deviceBeats[$ss]['beats']++;
                 $iv = (int) ($r['iv'] ?? 0);
-                if ($ts >= $playWindowStart) { $deviceBeats[$ss]['play'] += stat_heartbeat_seconds($r, $interval); }
+                if ($ts >= $playWindowStart) { $deviceBeats[$ss]['play'] += stat_heartbeat_seconds($r, $legacyInterval, $interval); }
                 if ($ts >= $hourStart && $ts < $_nowH - ($_nowH % 3600)) {
                     $hs = $ts - ($ts % 3600);
                     $deviceBeats[$ss]['hourly'][$hs] = ($deviceBeats[$ss]['hourly'][$hs] ?? 0) + 1;
@@ -538,7 +631,7 @@ function stat_access_scan($now = null)
                 }
                 if ($ts >= $playWindowStart) {
                     $iv = (int) ($r['iv'] ?? 0);
-                    $playSecondsReal += stat_heartbeat_seconds($r, $interval);
+                    $playSecondsReal += stat_heartbeat_seconds($r, $legacyInterval, $interval);
                 }
             } else {
                 $updateUsers[$key] = true;
@@ -563,7 +656,7 @@ function stat_access_scan($now = null)
                     // 按签名的活跃时长 + 每小时桶（只有 beat 才有 ✓）
                     if ($ts >= $playWindowStart) {
                         $__iv = (int) ($r['iv'] ?? 0);
-                        $branches[$sig]['play'] += stat_heartbeat_seconds($r, $interval);
+                        $branches[$sig]['play'] += stat_heartbeat_seconds($r, $legacyInterval, $interval);
                     }
                     if ($ts >= $hourStart && $ts < $_nowH - ($_nowH % 3600)) {
                         $__hs = $ts - ($ts % 3600);
@@ -594,7 +687,6 @@ function stat_access_scan($now = null)
                 }
             }
         }
-        fclose($fh);
     }
 
     // 接受更新：两个集合的交集 ✓
@@ -1088,14 +1180,7 @@ function stat_scan()
     $canon   = array();   // uid => true 代表行 / false 被合并掉
     $ssOf    = array();   // uid => ss
     foreach ($files as $pf) {
-        $praw = @file_get_contents($pf);
-        if ($praw === false || trim($praw) === '') {
-            continue;
-        }
-        $prows = json_decode($praw, true);
-        if (!is_array($prows)) {
-            continue;
-        }
+        $prows = stat_read_json_file($pf);
         foreach ($prows as $puid => $prow) {
             if (!is_array($prow)) {
                 continue;
@@ -1137,6 +1222,8 @@ function stat_scan()
             continue;
         }
         $rows = stat_read_json_fh($fh);
+        flock($fh, LOCK_UN);
+        fclose($fh);
         stat_gc_rows($rows, $now, $expired); // in-memory only; never mutate source during aggregation
 
         foreach ($rows as $uid => $row) {
@@ -1211,8 +1298,6 @@ function stat_scan()
                 'src' => $src,
             );
         }
-        flock($fh, LOCK_UN);
-        fclose($fh);
     }
 
     arsort($models);
@@ -1285,7 +1370,7 @@ function stat_scan()
         // ★ 折线图：过去 24 小时逐小时活跃（数组下标 0..23，最早→最新）
         //   元素 = array('t' => 整点时间戳, 'h' => 'HH:00', 'dev' => 活跃设备数, 'beat' => 心跳次数)
         'beat_hourly'         => stat_hourly_series($access['beat_hourly'] ?? array(), $now),
-        'beat_interval'       => (int) ($access['interval'] ?? 60),
+        'beat_interval'       => (int) ($access['interval'] ?? 30),
         'play_seconds'        => (int) ($access['play_seconds'] ?? 0),
         'accept_update_users' => (int) ($access['accept_update_users'] ?? 0),
         'branch_count'        => (int) ($access['branch_count'] ?? 0),
