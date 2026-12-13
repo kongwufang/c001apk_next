@@ -21,7 +21,7 @@ foreach (array('conf.php', 'stat_lib.php', 'ip_lib.php') as $file) {
     copy(__DIR__ . '/fixtures/' . $file, $fixtureRoot . '/' . $file);
 }
 copy($source . '/heartbeat_session_lib.php', $fixtureRoot . '/heartbeat_session_lib.php');
-foreach (array('heartbeat_register_sub', 'heartbeat_sub1') as $name) {
+foreach (array('heartbeat_registration_endpoint', 'heartbeat_endpoint') as $name) {
     mkdir($fixtureRoot . '/' . $name, 0700);
     copy($source . '/' . $name . '/index.php', $fixtureRoot . '/' . $name . '/index.php');
 }
@@ -127,7 +127,7 @@ try {
     $reg = register_fixture($headers, $now);
     $token0 = $reg['body']['requestid'];
     check($reg['body']['code'] === 0 && $reg['body']['time'] === $now, 'register code/time');
-    check($reg['body']['endpoint'] === 'https://service.houlangs.cn/c001apk/heartbeat_sub1/', 'default full endpoint');
+    check($reg['body']['endpoint'] === 'https://service.houlangs.cn/c001apk/heartbeat_endpoint/', 'default full endpoint');
     check($reg['body']['interval'] === 30 && $reg['body']['retry_count'] === 3 && $reg['body']['retry_interval'] === 5, 'default timings');
     check(hbs_token_parts($token0) !== null && strlen($token0) === 100, 'opaque random session+nonce token');
     check(count(shared_rows()) === 0, 'registration not counted as beat or update');
@@ -146,6 +146,14 @@ try {
     check(count($rows) === 1 && $rows[0]['src'] === 'beat' && $rows[0]['iv'] === 30 && $rows[0]['hb_protocol'] === 2, 'first heartbeat is online with interval marker');
     foreach (array('uid', 'ssaid', 'ua', 'app_ver', 'app_code', 'install_source', 'install_origin', 'install_time', 'update_time', 'sig', 'network', 'api', 'improve') as $field) {
         check($rows[0][$field] === session_fixture($token1)['meta'][$field], 'saved metadata restored ' . $field);
+    }
+    $legacyFields = array('api', 'improve', 'time', 'ts', 'ip', 'uid', 'ua', 'app_ver', 'app_code',
+        'install_source', 'install_origin', 'platform', 'ssaid', 'install_time', 'update_time', 'sig',
+        'src', 'iv', 'remote', 'xff');
+    foreach ($legacyFields as $field) {
+        check(array_key_exists($field, $rows[0]), 'legacy heartbeat log field exists ' . $field);
+        check(in_array($field, array('ts', 'iv'), true) ? is_int($rows[0][$field]) : is_string($rows[0][$field]),
+            'legacy heartbeat log field type ' . $field);
     }
     check($rows[0]['ip'] === '203.0.113.42', 'heartbeat uses current request IP');
     check(count($GLOBALS['hbs_test_touches']) === 1, 'no full stat metadata touch each heartbeat');
@@ -317,12 +325,12 @@ try {
     // The actual wrappers use only the fixture root. CLI cannot inspect HTTP headers, but cookie stripping is executed.
     $_SERVER = array('REQUEST_METHOD' => 'GET', 'HTTP_REQUESTID' => 'bad-token');
     ob_start();
-    include $fixtureRoot . '/heartbeat_sub1/index.php';
+    include $fixtureRoot . '/heartbeat_endpoint/index.php';
     $wrapperJson = ob_get_clean();
     check(http_response_code() === 409 && json_decode($wrapperJson, true)['code'] === 409, 'real skinny entrypoint delegates correctly');
     $_SERVER = $headers;
     ob_start();
-    include $fixtureRoot . '/heartbeat_register_sub/index.php';
+    include $fixtureRoot . '/heartbeat_registration_endpoint/index.php';
     $wrapperJson = ob_get_clean();
     check(http_response_code() === 200 && json_decode($wrapperJson, true)['endpoint'] === hbs_config()['endpoint'], 'real fixed register entrypoint delegates correctly');
     foreach (headers_list() as $header) {

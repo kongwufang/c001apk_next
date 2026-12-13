@@ -80,7 +80,7 @@ data class HeartbeatReply(
 class HeartbeatProtocolException(message: String) : IOException(message)
 
 object HeartbeatProtocol {
-    const val REGISTER_URL = "https://service.houlangs.cn/c001apk/heartbeat_register_sub/"
+    const val REGISTER_URL = "https://service.houlangs.cn/c001apk/heartbeat_registration_endpoint/"
     const val MAX_BODY_BYTES = 256 * 1024
 
     fun parseRegistration(body: String): Registration = parseSafely {

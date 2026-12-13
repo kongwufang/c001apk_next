@@ -9,15 +9,15 @@ The c001apk application root already contains the existing `conf.php`, `stat_lib
 | Package file | Intended server path |
 | --- | --- |
 | `heartbeat_session_lib.php` | `/c001apk/heartbeat_session_lib.php` |
-| `heartbeat_register_sub/index.php` | `/c001apk/heartbeat_register_sub/index.php` |
-| `heartbeat_sub1/index.php` | `/c001apk/heartbeat_sub1/index.php` |
+| `heartbeat_registration_endpoint/index.php` | `/c001apk/heartbeat_registration_endpoint/index.php` |
+| `heartbeat_endpoint/index.php` | `/c001apk/heartbeat_endpoint/index.php` |
 | `config.example.json` | Copy/edit as `DATA_DIR . '/heartbeat_v2/config.log'` (the live file stays private) |
 | `cleanup.php` | Optional CLI-only script beside the new library |
 | `tests/` | Review/test only; keep outside production webroot |
 
 The local `_rev/update_files/conf.php` only sets timezone, `DATA_DIR`, and `STATS_KEY`; it does not set cookies. The new library removes any `Set-Cookie` header after includes and immediately before output so future bootstrap/session side effects cannot attach cookies to the skinny response. Neither endpoint starts a PHP session or reads cookies.
 
-The fixed bootstrap URL is **`https://service.houlangs.cn/c001apk/heartbeat_register_sub/`**. Changing the configured heartbeat endpoint never changes that registration URL. Another heartbeat host must have this handler and access to the same private session/identity store, statistics libraries, `STATS_KEY`, and shared access-log directory. Pointing at an unrelated server cannot transfer file sessions.
+The fixed bootstrap URL is **`https://service.houlangs.cn/c001apk/heartbeat_registration_endpoint/`**. The normal heartbeat endpoint is **`https://service.houlangs.cn/c001apk/heartbeat_endpoint/`**. Existing `heartbeat_register_sub/` and `heartbeat_sub1/` handlers are retained as compatibility entrypoints for already-installed test clients; they use the same session library/store and do not redirect or duplicate requests. The original production `heartbeat/` remains unchanged. Changing the configured heartbeat endpoint never changes that registration URL. Another heartbeat host must have this handler and access to the same private session/identity store, statistics libraries, `STATS_KEY`, and shared access-log directory. Pointing at an unrelated server cannot transfer file sessions.
 
 ## HTTP API
 
@@ -25,7 +25,7 @@ Both routes accept **GET only**, use JSON UTF-8 and `Cache-Control: no-store`, a
 
 ### Registration
 
-`GET /c001apk/heartbeat_register_sub/` carries the full existing application headers plus `X-Client-Network`. Required validation preserves the old heartbeat rules:
+`GET /c001apk/heartbeat_registration_endpoint/` carries the full existing application headers plus `X-Client-Network`. Required validation preserves the old heartbeat rules:
 
 - `X-App-UserRandomId`: 32 hex characters, normalized lowercase.
 - `X-Client-Ssaid`: 8 through 32 hex characters, normalized lowercase. Existing `stat_touch()` retains its own unchanged 16-character nonzero SSAID dedup convention.
@@ -40,7 +40,7 @@ The default successful HTTP 200 response is:
 {
   "code": 0,
   "time": 1800000000,
-  "endpoint": "https://service.houlangs.cn/c001apk/heartbeat_sub1/",
+  "endpoint": "https://service.houlangs.cn/c001apk/heartbeat_endpoint/",
   "requestid": "v2.<32 lowercase hex random session ID>.<64 lowercase hex random nonce>",
   "interval": 30,
   "retry_count": 3,
@@ -101,7 +101,7 @@ Types are exactly `register`, `offline`, `refresh_notice`, `check_update`, `broa
 
 | Key | Type and behavior | Default |
 | --- | --- | --- |
-| `endpoint` | Complete HTTPS URL with arbitrary host and optional port/path/query; no credentials, fragment, whitespace, or relative path | `https://service.houlangs.cn/c001apk/heartbeat_sub1/` |
+| `endpoint` | Complete HTTPS URL with arbitrary host and optional port/path/query; no credentials, fragment, whitespace, or relative path | `https://service.houlangs.cn/c001apk/heartbeat_endpoint/` |
 | `interval` | Nonnegative integer seconds; exact, no policy ceiling | 30 |
 | `retry_count` | Nonnegative integer; exact, no policy ceiling | 3 |
 | `retry_interval` | Nonnegative integer seconds; exact, no policy ceiling | 5 |
@@ -176,9 +176,9 @@ Default row retention is 30 idle days and slides on accepted heartbeats. Increas
 
 Registration calls existing `stat_touch(uid, stat_ip_key(ip), fullAttrs)` to preserve unchanged new-user quota, first-seen, retention, and SSAID rules. Heartbeats call it at most once per calendar day with the **complete saved model/system/version/source/SSAID**, including installations previously quota blocked. Skinny requests never overwrite old attributes with empty metadata. Registering does not reset first-seen. Counting each heartbeat in access logs is separate from this daily aggregate metadata touch.
 
-Registration writes `src: "beat_register"` in its private registration log. It does not enter shared access logs because the inspected old aggregator treats every non-`beat` row as an update check. The first accepted skinny heartbeat is the online event. Each newly consumed valid token appends the usual `DATA_DIR/access-YYYYMMDD.log` row with saved metadata, current IP, `src: "beat"`, exact `iv`, and **`hb_protocol: 2`**. Rejected duplicate/expired tokens write no beat row.
+Registration writes `src: "beat_register"` in its private registration log. It does not enter shared access logs because the inspected old aggregator treats every non-`beat` row as an update check. The first accepted skinny heartbeat is the online event. After validating `requestid`, the server locates its session and restores the registered device snapshot; request headers cannot override that identity. `hbs_log_heartbeat()` appends to the original `DATA_DIR/access-YYYYMMDD.log`, with the exact legacy names/types: `api`, `improve`, `time`, `ts`, `ip`, `uid`, `ua`, `app_ver`, `app_code`, `install_source`, `install_origin`, `platform`, `ssaid`, `install_time`, `update_time`, `sig`, `src: "beat"`, `iv`, `remote`, `xff`. Current IP/transport fields come from the current request, while device/installation fields come from registration. `hb_protocol: 2` and `network` are additive. Rejected duplicate/expired tokens write no beat row. The isolated real-statistics test validates multiple devices and legacy statistics-reader ingestion, not just mocked row construction.
 
-The parent owns the separate statistics compatibility patch. The inspected `_rev/heartbeat-header-audit/stat_lib.php` clamps per-row values at line 437 (per-device play), line 530 (total play), and line 555 (branch play). Its v2 rule must accept any nonnegative integer when `hb_protocol == 2` and keep the legacy 30..86400 rule for unmarked rows. This package does not edit old helpers. Until that reader patch is applied, raw v2 `iv` values are correct but old readers would misaggregate interval 0 or intervals longer than a day.
+The sibling `server/heartbeat-v2-stat-compat/stat_lib.php` preserves legacy aggregation and accepts every nonnegative `iv` specifically for `hb_protocol == 2`. Unmarked rows retain the old 30..86400 fallback. It also keeps the per-device hourly loop counter separate from the aggregate heartbeat count; otherwise the old reader would overwrite its total with the last device's hourly count. Deploy that reviewed compatibility copy with the endpoint library. `php tests/legacy_stats.php` exercises the real reader against two devices, exact restored log rows, duplicate/expired rejection, first-seen preservation, heartbeat counts, active time, versions, and signature groups.
 
 ## Isolated tests and PHP API
 
@@ -186,9 +186,10 @@ PHP CLI 7.3+ is required (PHP 8.x recommended), with stock JSON/hash/filesystem.
 
 ```sh
 php tests/run.php
+php tests/legacy_stats.php
 php -l heartbeat_session_lib.php
-php -l heartbeat_register_sub/index.php
-php -l heartbeat_sub1/index.php
+php -l heartbeat_registration_endpoint/index.php
+php -l heartbeat_endpoint/index.php
 php -l cleanup.php
 ```
 

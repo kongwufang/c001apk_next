@@ -786,10 +786,10 @@ function stat_access_scan($now = null)
         if ($last >= $bucket['last']) { $bucket['last'] = $last; $bucket['ver'] = $lastMeta[$device]['version'] ?? ''; }
         $bucket['play'] += $deviceBeats[$device]['play'] ?? 0;
         $bucket['beats'] += $deviceBeats[$device]['beats'] ?? 0;
-        foreach (($deviceBeats[$device]['hourly'] ?? array()) as $hour => $beats) {
+        foreach (($deviceBeats[$device]['hourly'] ?? array()) as $hour => $deviceHourBeats) {
             if (!isset($bucket['hourly'][$hour])) { $bucket['hourly'][$hour] = array('dev' => array(), 'beat' => 0); }
             $bucket['hourly'][$hour]['dev'][$device] = true;
-            $bucket['hourly'][$hour]['beat'] += $beats;
+            $bucket['hourly'][$hour]['beat'] += $deviceHourBeats;
         }
         unset($bucket);
     }

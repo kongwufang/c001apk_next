@@ -19,7 +19,7 @@ header_remove('Set-Cookie');
 function hbs_default_config(): array
 {
     return array(
-        'endpoint' => 'https://service.houlangs.cn/c001apk/heartbeat_sub1/',
+        'endpoint' => 'https://service.houlangs.cn/c001apk/heartbeat_endpoint/',
         'interval' => 30,
         'retry_count' => 3,
         'retry_interval' => 5,
@@ -362,16 +362,40 @@ function hbs_log(string $path, array $row): void
 
 function hbs_access_row(array $meta, array $server, int $now, int $interval, string $src): array
 {
-    return array_merge($meta, array(
+    // Keep heartbeat/index.php's field names and value types. Identity/installation fields
+    // come exclusively from the registered session, never from a skinny request's headers.
+    return array(
+        'api' => (string) ($meta['api'] ?? ''),
+        'improve' => (string) ($meta['improve'] ?? ''),
         'time' => date('Y-m-d H:i:s', $now),
         'ts' => $now,
         'ip' => hbs_ip($server),
+        'uid' => (string) $meta['uid'],
+        'ua' => (string) $meta['ua'],
+        'app_ver' => (string) ($meta['app_ver'] ?? ''),
+        'app_code' => (string) ($meta['app_code'] ?? ''),
+        'install_source' => (string) ($meta['install_source'] ?? ''),
+        'install_origin' => (string) ($meta['install_origin'] ?? ''),
+        'platform' => (string) ($meta['platform'] ?? 'android'),
+        'ssaid' => (string) $meta['ssaid'],
+        'install_time' => (string) ($meta['install_time'] ?? ''),
+        'update_time' => (string) ($meta['update_time'] ?? ''),
+        'sig' => (string) ($meta['sig'] ?? ''),
         'src' => $src,
         'iv' => $interval,
-        'hb_protocol' => 2,
         'remote' => hbs_header($server, 'REMOTE_ADDR', 64),
         'xff' => hbs_header($server, 'HTTP_X_FORWARDED_FOR', 1024),
-    ));
+        // Extra fields are additive; old statistics continue to use src/ssaid/sig/iv.
+        'hb_protocol' => 2,
+        'network' => (string) ($meta['network'] ?? ''),
+    );
+}
+
+/** Use the original shared access log after requestid has resolved a verified device session. */
+function hbs_log_heartbeat(array $session, array $server, int $now, int $interval): void
+{
+    hbs_log(rtrim((string) DATA_DIR, '/\\') . '/access-' . date('Ymd', $now) . '.log',
+        hbs_access_row($session['meta'], $server, $now, $interval, 'beat'));
 }
 
 function hbs_token(string $sessionId): string
@@ -563,8 +587,7 @@ function hbs_beat(array $server, array $config, float $clock): array
         // Consume the token before any output. A duplicate always returns409 and cannot double-log/control.
         hbs_atomic_json($path, $session);
         hbs_atomic_json($identityPath, $identity);
-        hbs_log(rtrim((string) DATA_DIR, '/\\') . '/access-' . date('Ymd', $now) . '.log',
-            hbs_access_row($meta, $server, $now, $config['interval'], 'beat'));
+        hbs_log_heartbeat($session, $server, $now, $config['interval']);
         return $response;
     } finally {
         if ($sessionLock !== null) {
