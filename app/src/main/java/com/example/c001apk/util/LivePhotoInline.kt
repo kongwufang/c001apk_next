@@ -1,6 +1,5 @@
 package com.example.c001apk.util
 
-import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import androidx.media3.common.MediaItem
@@ -21,6 +20,15 @@ object LivePhotoInline {
 
     fun stop(image: View) {
         (image.getTag(R.id.live_photo_session) as? Session)?.stop()
+    }
+
+    /** A pager page can stay attached offscreen: remove its session, not just the video layer. */
+    fun unbind(image: View) {
+        val session = image.getTag(R.id.live_photo_session) as? Session ?: return
+        session.stop()
+        image.removeOnAttachStateChangeListener(session)
+        sessions.remove(session)
+        image.setTag(R.id.live_photo_session, null)
     }
 
     fun replay(image: View) {
@@ -52,14 +60,15 @@ object LivePhotoInline {
 
     private class Session(val image: View, val url: String) : View.OnAttachStateChangeListener {
         private var player: ExoPlayer? = null
-        private var texture: TextureView? = null
+        private var videoLayer: LivePhotoVideoLayer? = null
         private var host: ViewGroup? = null
         private var generation = 0
         private var active = false
         private var autoStarted = false
 
         fun play() {
-            if (!PrefManager.showLivePhoto || !image.isAttachedToWindow || active) return
+            if (image.getTag(R.id.live_photo_session) !== this ||
+                !PrefManager.showLivePhoto || !image.isAttachedToWindow || active) return
             autoStarted = true
             active = true
             val request = ++generation
@@ -76,14 +85,13 @@ object LivePhotoInline {
                 }
                 host = parent
                 val layer = LivePhotoVideoLayer(image)
-                val view = layer.texture
-                texture = view
-                parent.overlay.add(view)
+                videoLayer = layer
+                parent.overlay.add(layer.view)
                 val exo = ExoPlayer.Builder(image.context).build()
                 player = exo
                 exo.volume = 0f
                 exo.repeatMode = Player.REPEAT_MODE_OFF
-                exo.setVideoTextureView(view)
+                exo.setVideoTextureView(layer.texture)
                 exo.addListener(object : Player.Listener {
                     override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
                         layer.onVideoSizeChanged(size)
@@ -120,8 +128,11 @@ object LivePhotoInline {
             active = false
             player?.release()
             player = null
-            texture?.let { host?.overlay?.remove(it) }
-            texture = null
+            videoLayer?.let { layer ->
+                layer.release()
+                host?.overlay?.remove(layer.view)
+            }
+            videoLayer = null
             host = null
         }
 

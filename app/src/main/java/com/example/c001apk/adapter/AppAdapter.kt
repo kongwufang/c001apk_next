@@ -684,9 +684,9 @@ class AppAdapter(
             binding.title.text = data.title
             binding.subTitle.isVisible = !data.subTitle.isNullOrEmpty()
             binding.subTitle.text = data.subTitle ?: ""
-            // 卡片自身 url 是「配置对比」H5
+            // 配置对比属于内置功能，不受普通链接的外部浏览器偏好影响。
             binding.subTitle.setOnClickListener {
-                listener.onOpenLink(it, data.url, data.title)
+                listener.onOpenInternalWeb(it, data.url, data.title)
             }
 
             binding.rowsLayout.removeAllViews()
@@ -729,7 +729,7 @@ class AppAdapter(
                     textSize = 12f
                     text = "参数"
                     setOnClickListener {
-                        listener.onOpenLink(it, row.url, row.title)
+                        listener.onOpenInternalWeb(it, row.url, row.title)
                     }
                 }
                 rowLayout.addView(title)

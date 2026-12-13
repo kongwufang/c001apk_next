@@ -58,6 +58,15 @@ object NoticeRepo {
      */
     val pushedSignal = androidx.lifecycle.MutableLiveData<Long>()
 
+    /** A requested refresh fetches once, including when the drawer is not currently open. */
+    val heartbeatRefresh = androidx.lifecycle.MutableLiveData<List<Card>>()
+
+    suspend fun refreshFromHeartbeat() {
+        val cards = fetch()
+        heartbeatRefresh.postValue(cards)
+        AppLog.i(LogModule.HB, "NoticeRepo", "HB_REFRESH_NOTICE completed cards=${cards.size}")
+    }
+
     data class Button(val text: String, val url: String)
 
     data class Card(

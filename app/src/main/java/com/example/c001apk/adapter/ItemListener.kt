@@ -140,6 +140,11 @@ interface ItemListener {
         }
     }
 
+    /** Configuration/parameter pages are app features, not ordinary content links. */
+    fun onOpenInternalWeb(view: View, url: String?, title: String?) {
+        url?.let { com.example.c001apk.util.NetWorkUtil.openInternalWeb(view.context, it, title) }
+    }
+
     fun onOpenLink(view: View, url: String?, title: String?) {
         // ★ 2026-11-08 点击日志：点了什么、从哪个页面点的（跳转失败也有据可查）
         AppLog.i(LogModule.UI, "ItemListener") {

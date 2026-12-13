@@ -18,4 +18,8 @@ interface OnMojitoListener {
     fun onDrag(view: MojitoView, moveX: Float, moveY: Float)
     fun onLongImageMove(ratio: Float)
     fun onViewPageSelected(position: Int)
+    /** Explicit indices also identify preloaded pages and duplicate image URLs safely. */
+    fun onPageContentReady(position: Int, content: View) {}
+    fun onPageContentUnavailable(position: Int, content: View) {}
+    fun onViewPageScrollStateChanged(state: Int) {}
 }

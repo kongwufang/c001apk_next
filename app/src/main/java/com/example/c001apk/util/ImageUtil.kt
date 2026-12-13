@@ -35,6 +35,7 @@ import com.example.c001apk.constant.Constants.USER_AGENT
 import com.example.c001apk.util.ClipboardUtil.copyText
 import com.example.c001apk.util.FileUtil.copyFile
 import com.example.c001apk.util.FileUtil.createFileByDeleteOldFile
+import com.example.c001apk.view.LongImageTopCropTransformation
 import com.example.c001apk.view.FileTarget
 import com.example.c001apk.view.ninegridimageview.NineGridImageView
 import com.example.c001apk.view.ninegridimageview.indicator.CircleIndexIndicator
@@ -139,6 +140,28 @@ object ImageUtil {
                 }
                 .into(view)
         }
+    }
+
+    /** Detail large-cover pages use fit, not the grid's center crop. Local archives stay local. */
+    fun showLargeCover(view: ImageView, url: String) {
+        val localPath = url.localImagePath
+        val model: Any = if (localPath != null) File(localPath) else GlideUrl(
+            url.http2https,
+            LazyHeaders.Builder().addHeader("User-Agent", USER_AGENT).build()
+        )
+        val gif = url.removeSuffix(".s.jpg").substringBefore('?').substringBefore('#')
+            .endsWith(".gif", ignoreCase = true)
+        val transforms = mutableListOf<com.bumptech.glide.load.Transformation<android.graphics.Bitmap>>()
+        if (!gif) transforms.add(LongImageTopCropTransformation())
+        transforms.add(FitCenter())
+        if (ResourceUtils.isNightMode(view.context.resources.configuration) && PrefManager.isColorFilter) {
+            transforms.add(ColorFilterTransformation(Color.parseColor("#2D000000")))
+        }
+        Glide.with(view).load(model)
+            .transform(*transforms.toTypedArray())
+            .diskCacheStrategy(DiskCacheStrategy.ALL)
+            .skipMemoryCache(false)
+            .into(view)
     }
 
     /**
@@ -355,22 +378,21 @@ object ImageUtil {
 
     private fun showSaveImgDialog(
         context: Context, url: String, urlList: List<String>?, liveImage: View? = null,
+        replayLive: (() -> Unit)? = null,
     ) {
         MaterialAlertDialogBuilder(context).apply {
             val live = LivePhoto.isLive(url)
-            val items = arrayOf("保存图片", "保存全部图片", "图片分享", "复制图片地址") +
-                if (live) arrayOf("保存实况照片（封面和视频）", "重新播放",
-                    if (PrefManager.showLivePhoto) "关闭实况" else "开启实况") else emptyArray()
+            val items = ImageMenuItems.build(live, PrefManager.showLivePhoto)
             if (live) AppLog.i(LogModule.CARD, "LivePhoto", "FULLSCREEN long-press menu")
-            setItems(items) { _: DialogInterface?, position: Int ->
-                when (position) {
-                    0 -> {
+            setItems(items.map { it.title }.toTypedArray()) { _: DialogInterface?, position: Int ->
+                when (items[position].action) {
+                    ImageMenuItems.Action.SAVE -> {
                         CoroutineScope(Dispatchers.IO).launch {
                             saveImage(context, url, true)
                         }
                     }
 
-                    1 -> {
+                    ImageMenuItems.Action.SAVE_ALL -> {
                         CoroutineScope(Dispatchers.IO).launch {
                             if (urlList.isNullOrEmpty()) {
                                 saveImage(context, url, true)
@@ -385,7 +407,7 @@ object ImageUtil {
                         }
                     }
 
-                    2 -> {
+                    ImageMenuItems.Action.SHARE -> {
                         CoroutineScope(Dispatchers.IO).launch {
                             val index = url.lastIndexOf('/')
                             filename = url.substring(index + 1)
@@ -417,15 +439,15 @@ object ImageUtil {
                         }
                     }
 
-                    3 -> {
-                        copyText(context, url)
-                    }
-                    4 -> LivePhotoPlayer.savePair(context, url)
-                    5 -> if (liveImage != null && PrefManager.showLivePhoto) {
-                        LivePhotoInline.bind(liveImage, url, handleLongPress = false)
+                    ImageMenuItems.Action.COPY -> copyText(context, url)
+                    ImageMenuItems.Action.SAVE_LIVE -> LivePhotoPlayer.savePair(context, url)
+                    ImageMenuItems.Action.REPLAY -> if (PrefManager.showLivePhoto) {
+                        if (replayLive != null) replayLive() else if (liveImage != null) {
+                            LivePhotoInline.bind(liveImage, url, handleLongPress = false)
+                        }
                         AppLog.i(LogModule.CARD, "LivePhoto", "FULLSCREEN replay requested")
                     }
-                    6 -> {
+                    ImageMenuItems.Action.TOGGLE_LIVE -> {
                         PrefManager.showLivePhoto = !PrefManager.showLivePhoto
                         LivePhotoInline.stopAll()
                         context.makeToast(if (PrefManager.showLivePhoto) "已开启实况" else "已全局关闭实况")
@@ -434,6 +456,14 @@ object ImageUtil {
             }
             show()
         }
+    }
+
+    /** Same save/share/replay menu for an inline large-cover page and the fullscreen viewer. */
+    fun showImageMenu(image: ImageView, urls: List<String>, position: Int) {
+        val url = urls.getOrNull(position) ?: return
+        LivePhotoInline.stop(image)
+        showSaveImgDialog(image.context, url.removeSuffix(".s.jpg").imageUrl,
+            urls.map { it.removeSuffix(".s.jpg").imageUrl }, image)
     }
 
     /** 所有图片共用同一查看器、原图策略、转场与长按菜单。 */
@@ -449,7 +479,24 @@ object ImageUtil {
         imageView: ImageView,
         urlList: List<String>,
         position: Int
+    ) = startBigImgView(
+        imageView, urlList, position,
+        imageAt = { nineGridView.getImageViewAt(it) },
+        visibleImages = { nineGridView.getImageViews() },
+    )
+
+    /** Indexed thumbnail lookup also supports pagers, whose non-visible pages have no View. */
+    fun startBigImgView(
+        imageView: ImageView,
+        urlList: List<String>,
+        position: Int,
+        imageAt: (Int) -> ImageView?,
+        visibleImages: () -> List<ImageView>,
+        onPageSelected: (Int) -> Unit = {},
+        onViewerOpened: () -> Unit = {},
+        onViewerClosed: () -> Unit = {},
     ) {
+        if (position !in urlList.indices) return
         val thumbList: MutableList<String> = ArrayList()
         val originList: MutableList<String> = ArrayList()
         urlList.forEach {
@@ -458,16 +505,14 @@ object ImageUtil {
             originList.add(it.removeSuffix(".s.jpg").imageUrl)
             thumbList.add(if (it.isLocalImage) it.imageUrl else it.http2https)
         }
-        var currentPosition = position
-        val fullscreenImages = HashMap<Int, View>()
-        fun playFullscreen(index: Int) {
-            val image = fullscreenImages[index] ?: return
-            val url = originList.getOrNull(index) ?: return
-            if (LivePhoto.isLive(url) && PrefManager.showLivePhoto) {
+        val livePages = FullscreenLivePhotoController(position, originList,
+            enabled = { PrefManager.showLivePhoto },
+            start = { index, image, url ->
                 AppLog.i(LogModule.CARD, "LivePhoto", "FULLSCREEN play after transition position=$index")
                 LivePhotoInline.bind(image, url, handleLongPress = false)
-            }
-        }
+            },
+            stop = { LivePhotoInline.unbind(it) },
+        )
         Mojito.start(imageView.context) {
             urls(thumbList, originList)
             position(position)
@@ -476,7 +521,7 @@ object ImageUtil {
             }
             if (urlList.size != 1)
                 setIndicator(CircleIndexIndicator())
-            views(nineGridView.getImageViews().toTypedArray())
+            views(Array<View?>(urlList.size) { imageAt(it) })
             when (PrefManager.imageQuality) {
                 "auto" ->
                     if (NetWorkUtil.isWifiConnected())
@@ -492,55 +537,40 @@ object ImageUtil {
                 DefaultTargetFragmentCover()
             }
             setOnMojitoListener(object : SimpleMojitoViewCallback() {
-                override fun onShowFinish(mojitoView: net.mikaelzero.mojito.MojitoView, showImmediately: Boolean) {
-                    val readyPosition = originList.indexOf(mojitoView.contentOriginUrl)
-                        .takeIf { it >= 0 } ?: currentPosition
-                    val content: View = mojitoView.contentRealView ?: return
-                    // Mojito can report completion again when the full-resolution cover arrives.
-                    // Do not tear down and restart an already playing layer on the same view.
-                    val previous = fullscreenImages.put(readyPosition, content)
-                    if (previous === content) return
-                    previous?.let { LivePhotoInline.stop(it) }
-                    if (readyPosition == currentPosition) {
-                        content.post {
-                            if (readyPosition == currentPosition && fullscreenImages[readyPosition] === content) {
-                                playFullscreen(readyPosition)
-                            }
-                        }
-                    }
+                override fun onPageContentReady(position: Int, content: View) {
+                    livePages.ready(position, content)
+                }
+
+                override fun onPageContentUnavailable(position: Int, content: View) {
+                    livePages.unavailable(position, content)
+                }
+
+                override fun onViewPageScrollStateChanged(state: Int) {
+                    livePages.scrolling(state != androidx.viewpager.widget.ViewPager.SCROLL_STATE_IDLE)
                 }
 
                 override fun onDrag(view: net.mikaelzero.mojito.MojitoView, moveX: Float, moveY: Float) {
-                    fullscreenImages[currentPosition]?.let { LivePhotoInline.stop(it) }
+                    livePages.suspendCurrent()
                 }
 
                 override fun onStartAnim(position: Int) {
                     // 缩略图上的视频层不能盖住全屏转场。
-                    nineGridView.getImageViews().forEach { LivePhotoInline.stop(it) }
-                    nineGridView.getImageViewAt(position)?.apply {
-                        postDelayed({
-                            this.isVisible = false
-                        }, 200)
-                    }
+                    onViewerOpened()
+                    visibleImages().forEach { LivePhotoInline.stop(it) }
+                    imageAt(position)?.isVisible = false
                 }
 
                 override fun onMojitoViewFinish(pagePosition: Int) {
-                    fullscreenImages.values.forEach { LivePhotoInline.stop(it) }
-                    fullscreenImages.clear()
-                    nineGridView.getImageViews().forEach {
-                        it.isVisible = true
-                    }
+                    livePages.close()
+                    onPageSelected(pagePosition)
+                    visibleImages().forEach { it.isVisible = true }
+                    onViewerClosed()
                 }
 
                 override fun onViewPageSelected(position: Int) {
-                    if (currentPosition != position) {
-                        fullscreenImages[currentPosition]?.let { LivePhotoInline.stop(it) }
-                        currentPosition = position
-                        playFullscreen(position)
-                    }
-                    nineGridView.getImageViews().forEachIndexed { index, imageView ->
-                        imageView.isVisible = position != index
-                    }
+                    livePages.select(position)
+                    onPageSelected(position)
+                    visibleImages().forEach { it.isVisible = it !== imageAt(position) }
                 }
 
                 override fun onLongClick(
@@ -551,9 +581,10 @@ object ImageUtil {
                     position: Int
                 ) {
                     if (fragmentActivity != null) {
-                        val content = fullscreenImages[position] ?: view
-                        content?.let { LivePhotoInline.stop(it) }
-                        showSaveImgDialog(fragmentActivity, originList[position], originList, content)
+                        val content = livePages.currentView(position) ?: view
+                        livePages.suspendCurrent()
+                        showSaveImgDialog(fragmentActivity, originList[position], originList, content,
+                            replayLive = { livePages.replay(position) })
                     } else {
                         AppLog.i(LogModule.UI, "ImageUtil", "fragmentActivity is null, skip save image")
                     }

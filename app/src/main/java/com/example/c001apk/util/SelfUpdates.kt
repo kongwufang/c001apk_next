@@ -128,6 +128,22 @@ internal object SelfUpdates : Application.ActivityLifecycleCallbacks {
         }
     }
 
+    /** Explicit server request: refresh metadata now, while preserving an active APK transfer. */
+    suspend fun refreshFromHeartbeat(): UpdateState {
+        UpdateChecker.invalidateSnapshot()
+        val current = state.value
+        val result = when (current) {
+            is UpdateState.Waiting, is UpdateState.Downloading, UpdateState.Checking -> {
+                // Refresh even during a download/check, without cancelling its existing work.
+                UpdateChecker.fetchUpdate()
+                state.value
+            }
+            else -> checkNow()
+        }
+        AppLog.i(LogModule.HB, "SelfUpdates", "HB_CHECK_UPDATE completed=${result.javaClass.simpleName}")
+        return result
+    }
+
     private fun restart(manual: Boolean): CompletableDeferred<UpdateState> {
         work?.cancel()
         ready = null

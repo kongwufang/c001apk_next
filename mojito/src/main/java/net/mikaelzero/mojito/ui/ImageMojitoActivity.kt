@@ -144,7 +144,7 @@ class ImageMojitoActivity : AppCompatActivity(), IMojitoActivity {
 
         binding.viewPager.addOnPageChangeListener(object : ViewPager.OnPageChangeListener {
             override fun onPageScrollStateChanged(state: Int) {
-
+                onMojitoListener?.onViewPageScrollStateChanged(state)
             }
 
             override fun onPageScrolled(
