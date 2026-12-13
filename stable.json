@@ -1,19 +1,19 @@
 {
-  "versionName": "V1.0.14",
-  "versionCode": 10014,
-  "changelog": "V1.0.14 · 正式版\n\n【界面与小屏】\n- 全版本统一 Material 3 Expressive 主题及主要组件，保留用户配色、明暗和字体偏好。\n- 更新卡片移到头像昵称区下方、动态/关注/粉丝统计栏上方，方便手表等小屏设备发现更新；手动与自动更新共用此位置。\n- 修复话题页关注按钮文字裁切、搜索排序选中态文字不可见。\n- 修复详情作者信息平移时的遮挡及顶部异常阴影。\n\n【动态与图文发布】\n- 新增独立的“发布到”目标选择，支持话题、产品、应用的推荐、搜索和分页，与正文 #话题# 分开保存。\n- 支持更换/移除目标、子板块及续航/跑分/反馈/到手价附加表单，并在选择与提交前检查发布权限。\n- 动态与图文统一在光标处插入话题，保留文章图片内容。\n\n【消息与网络】\n- 修复从聊天头像进入用户主页、再点私信时历史记录为空；主页入口会查找已有会话，支持分页及旋转恢复。\n- 移除 MIUI 联网探测与由其引起的全局网络误判提示，保留实际请求失败和证书风险反馈。\n- 按帖子返回状态加入“推荐上头条”入口、确认及结果刷新。\n\n【说明】\n- 系统分享动画的诊断菜单与试验改动已撤回；部分 ColorOS 设备的文本分享面板瞬现问题尚未解决，本版不将其列为已修复。\n- 到手价目前需填写对应配置 ID 和名称，尚非完整的官方配置选择器。",
+  "versionName": "V1.0.15",
+  "versionCode": 10015,
+  "changelog": "V1.0.15 · 正式版\n\n【动态图片】\n- 发布动态时可选择九宫格或大封面。大封面详情支持左右翻页，每张图单独显示 HDR、GIF、实况、长图等角标。\n- 修复切换动态后实况图串页的问题。全屏翻页时，实况图会在当前页就绪后自动播放；列表内播放画面跟随图片裁剪和圆角。\n\n【返回与链接】\n- 修复部分设备使用预测返回手势时，页面栈为空导致的崩溃。\n- 产品配置对比和参数页改用应用内浏览器打开。\n\n【联网与通知】\n- 调整在线统计：注册后使用轮换的请求标识发送心跳，网络 IP 变化时重新注册。\n- 支持服务端通知客户端刷新公告、检查更新或显示广播。收到退出通知时会关闭应用主页面，保留通知供查看。",
   "download": [
     {
       "name": "高速下载",
-      "url": "https://cdn1.houlangs.cn/c001apk/antoupdate/V1.0.14/c001apk_next-V1.0.14-release.10014.apk"
+      "url": "https://cdn1.houlangs.cn/c001apk/antoupdate/V1.0.15/c001apk_next-V1.0.15-release.10015.apk"
     },
     {
       "name": "线路一（GitHub 直链）",
-      "url": "https://github.com/kongwufang/c001apk_next/releases/download/V1.0.14/c001apk_next-V1.0.14-release.10014.apk"
+      "url": "https://github.com/kongwufang/c001apk_next/releases/download/V1.0.15/c001apk_next-V1.0.15-release.10015.apk"
     },
     {
       "name": "线路二（发行版页面）",
-      "url": "https://github.com/kongwufang/c001apk_next/releases/tag/V1.0.14"
+      "url": "https://github.com/kongwufang/c001apk_next/releases/tag/V1.0.15"
     }
   ]
 }
