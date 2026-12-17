@@ -213,14 +213,12 @@
             android:id="@+id/errorLayout"
             layout="@layout/item_error_layout" />
 
-        <!-- 顶栏排在列表后面：CoordinatorLayout 按子 View 顺序绘制，appBar 写在 contentLayout
-             之前时，作者行滑出顶栏下边界的那半截会被列表整个盖掉（bringChildToFront 只在运行时
-             管用，这里按静态顺序钉死）。顶栏本身透明、不裁子 View，排在后面不会挡住列表内容。 -->
+        <!-- 顶栏排在列表后面，作者行由独立的覆盖层绘制。AppBarLayout 的底色同时覆盖状态栏。 -->
         <com.google.android.material.appbar.AppBarLayout
             android:id="@+id/appBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@null"
+            android:background="?attr/colorSurfaceContainer"
             android:clipChildren="false"
             android:outlineProvider="none"
             android:fitsSystemWindows="false"
@@ -422,7 +420,7 @@
             android:id="@+id/topMask"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:background="?android:windowBackground"
+            android:background="?attr/colorSurfaceContainer"
             android:outlineProvider="none"
             android:clickable="false"
             android:focusable="false" />
