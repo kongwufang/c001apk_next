@@ -7,10 +7,17 @@ import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
+import androidx.core.view.marginTop
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import com.example.c001apk.R
@@ -74,6 +81,7 @@ class UserPagerFragment : BasePagerFragment() {
         ReplaceViewHelper(requireContext()).toReplaceView(binding.view, userBinding.root)
         (userBinding.root.layoutParams as? CollapsingToolbarLayout.LayoutParams)
             ?.collapseMode = CollapsingToolbarLayout.LayoutParams.COLLAPSE_MODE_PARALLAX
+        applyHeaderInsets()
 
         userBinding.userData = viewModel.userData
         userBinding.listener = viewModel.ItemClickListener()
@@ -106,6 +114,32 @@ class UserPagerFragment : BasePagerFragment() {
         //   （followState / profileState 两个 observer 在**首次加载时都不触发** ✗
         //     ⇒ 之前主页一直没红条就是这个原因 ✓）
 
+    }
+
+    private fun applyHeaderInsets() {
+        val appBar = binding.appBar
+        val toolbar = binding.toolBar
+        val avatar = userBinding.avatar
+        val toolbarTopMargin = toolbar.marginTop
+        val avatarTopMargin = avatar.marginTop
+
+        // 封面铺到屏幕顶端，工具栏和头像分别避开状态栏。
+        appBar.updatePadding(top = 0)
+        ViewCompat.setOnApplyWindowInsetsListener(appBar) { _, insets ->
+            val top = insets.getInsets(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+            ).top
+            if (toolbar.marginTop != toolbarTopMargin + top) {
+                toolbar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    topMargin = toolbarTopMargin + top
+                }
+                avatar.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    topMargin = avatarTopMargin + top
+                }
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(appBar)
     }
 
     private fun bindFollowButton() {
@@ -209,7 +243,7 @@ class UserPagerFragment : BasePagerFragment() {
      * `ic_search`、`ic_more` 自带 `android:tint="?attr/colorControlNormal"`，
      * 压在封面上会明显比返回键浅，所以这里显式覆盖。
      */
-    private fun applyBarIconTint(white: Boolean) {
+    private fun applyBarAppearance(white: Boolean) {
         if (barIconWhite == white) return
         barIconWhite = white
         val color = if (white) {
@@ -231,6 +265,10 @@ class UserPagerFragment : BasePagerFragment() {
             }
         }
         binding.toolBar.overflowIcon?.mutate()?.setTint(color)
+
+        val surface = MaterialColors.getColor(binding.appBar, com.google.android.material.R.attr.colorSurface)
+        WindowCompat.getInsetsController(requireActivity().window, binding.root)
+            .isAppearanceLightStatusBars = !white && MaterialColors.isColorLight(surface)
     }
 
     private fun getMenuTitle(title: CharSequence?): SpannableString {
@@ -251,6 +289,8 @@ class UserPagerFragment : BasePagerFragment() {
 
     override fun initBar() {
         super.initBar()
+        barIconWhite = null
+        binding.toolBar.setBackgroundColor(Color.TRANSPARENT)
 
         // 官方主页 tab 是左对齐、可横向滑动的
         binding.tabLayout.tabMode = TabLayout.MODE_SCROLLABLE
@@ -273,7 +313,7 @@ class UserPagerFragment : BasePagerFragment() {
                 // initBar() 比 initUser() 先跑（BasePagerFragment.onViewCreated 的顺序），
                 // 这时 userBinding 还没有；偏移回调要等布局才来，实际不会提前触发，挡一下更稳
                 val header = if (::userBinding.isInitialized) userBinding.infoLayout else null
-                applyBarIconTint(applyHeaderFade(header, percent) > 0.5f)
+                applyBarAppearance(applyHeaderFade(header, percent) > 0.5f)
             }
         })
 
@@ -363,7 +403,7 @@ class UserPagerFragment : BasePagerFragment() {
         }
 
         // 初始为完全展开
-        applyBarIconTint(true)
+        applyBarAppearance(true)
     }
 
     companion object {

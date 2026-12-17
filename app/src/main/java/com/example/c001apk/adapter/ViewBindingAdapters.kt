@@ -373,10 +373,10 @@ fun setImage(imageView: ImageView, imageUrl: String?) {
     }
 }
 
-@BindingAdapter("setCover")
-fun setCover(imageView: ImageView, imageUrl: String?) {
+@BindingAdapter(value = ["setCover", "coverOverlayColor"], requireAll = false)
+fun setCover(imageView: ImageView, imageUrl: String?, coverOverlayColor: Int?) {
     imageUrl?.let {
-        ImageUtil.showIMG(imageView, it, true)
+        ImageUtil.showIMG(imageView, it, isCover = true, coverOverlayColor = coverOverlayColor)
     }
 }
 

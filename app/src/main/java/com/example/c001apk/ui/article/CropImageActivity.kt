@@ -28,6 +28,8 @@ import kotlin.math.roundToInt
  */
 class CropImageActivity : BaseActivity<ActivityCropImageBinding>() {
 
+    override val pageBackground = false
+
     companion object {
         const val EXTRA_URI = "extra_uri"
         const val EXTRA_OUT_W = "extra_out_w"

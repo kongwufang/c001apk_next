@@ -7,8 +7,8 @@
     <item name="colorSurface">@android:color/black</item>
     <item name="android:colorBackground">@android:color/black</item>
     <!--
-      卡片与顶栏现在取 colorSurfaceContainer（见 color/home_card_background_color.xml 与
-      Theme.C001apk 的 toolbarStyle）。M3 的 container 色阶是固定色值，不会跟着
+      卡片和动态详情等带底色的顶栏取 colorSurfaceContainer。
+      M3 的 container 色阶是固定色值，不会跟着
       colorSurface 变黑，纯黑主题下会泛出灰紫，所以这里把容器档压回近黑。
       留一点点灰差（#0A0A0A~#212121）是为了纯黑下仍能看出卡片边界。
     -->

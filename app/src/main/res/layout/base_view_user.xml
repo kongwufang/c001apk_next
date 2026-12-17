@@ -32,26 +32,17 @@
             android:id="@+id/cover"
             android:layout_width="0dp"
             android:layout_height="0dp"
+            android:background="@color/black"
             android:fitsSystemWindows="true"
             android:onClick="@{(view) -> listener.loadImage(view, userData.cover)}"
             android:scaleType="centerCrop"
+            app:coverOverlayColor="@{0x75000000}"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:setCover="@{userData.cover}"
             tools:ignore="ContentDescription" />
-
-        <!-- 让封面上的白字始终可读 -->
-        <View
-            android:id="@+id/scrim"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:background="#4D000000"
-            app:layout_constraintBottom_toBottomOf="@id/cover"
-            app:layout_constraintEnd_toEndOf="@id/cover"
-            app:layout_constraintStart_toStartOf="@id/cover"
-            app:layout_constraintTop_toTopOf="@id/cover" />
 
         <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/avatar"

@@ -43,7 +43,8 @@
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.article.CropImageActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:theme="@style/Theme.CropImage" />
         <activity
             android:name=".ui.feed.reply.attopic.AtTopicActivity"
             android:exported="false" />
