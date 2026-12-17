@@ -94,6 +94,20 @@ val buildTime = DateTimeFormatter
     .withZone(ZoneId.of("Asia/Shanghai"))
     .format(Instant.now())
 
+val localProperties = Properties().also { properties ->
+    val propertiesFile = rootProject.file("local.properties")
+    if (propertiesFile.exists()) propertiesFile.inputStream().use(properties::load)
+}
+
+fun signingProperty(name: String): String? =
+    providers.environmentVariable(name).orNull ?: localProperties.getProperty(name)
+
+val signingCertSha256 = signingProperty("SIGNING_CERT_SHA256")
+    .orEmpty().trim().replace(":", "").lowercase()
+require(signingCertSha256.isEmpty() || signingCertSha256.matches(Regex("[0-9a-f]{64}"))) {
+    "SIGNING_CERT_SHA256 must be a SHA-256 certificate fingerprint"
+}
+
 android {
     // 注意：namespace 决定 R / ViewBinding / DataBinding 生成类的包名，
     // 源码里全是 import com.example.c001apk.R / com.example.c001apk.databinding.*，不能跟着改名
@@ -113,21 +127,17 @@ android {
 
         // 关于页显示「编译于 …」；纯展示字段，不参与逻辑
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
+        buildConfigField("String", "SIGNING_CERT_SHA256", "\"$signingCertSha256\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    val localProperties = Properties().also {
-        val properties = rootProject.file("local.properties")
-        if (properties.exists())
-            it.load(properties.inputStream())
-    }
-    val config = localProperties.getProperty("KEYSTORE_PATH")?.let {
+    val config = signingProperty("KEYSTORE_PATH")?.let {
         signingConfigs.create("release") {
             storeFile = file(it)
-            storePassword = localProperties.getProperty("KEYSTORE_PASSWORD")
-            keyAlias = localProperties.getProperty("KEY_ALIAS")
-            keyPassword = localProperties.getProperty("KEY_PASSWORD")
+            storePassword = signingProperty("KEYSTORE_PASSWORD")
+            keyAlias = signingProperty("KEY_ALIAS")
+            keyPassword = signingProperty("KEY_PASSWORD")
             enableV2Signing = true
             enableV3Signing = true
         }

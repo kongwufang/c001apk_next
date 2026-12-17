@@ -14,20 +14,11 @@ import java.security.MessageDigest
 import kotlin.system.exitProcess
 
 /**
- * 本机签名校验：这个包是不是官方签的。
+ * Release 构建校验 APK 签名证书。自签构建通过 SIGNING_CERT_SHA256 指定指纹，
+ * 默认使用官方证书。证书不匹配时显示提示并退出。
  *
- * 官方签名证书的 SHA-256 写死在下面，任何页面创建时都拿本包真实签名比一次，
- * 对不上、又**不是 debug 包**，就弹一个不可取消的窗并退出 —— 拒绝启动。
- *
- * 为什么放过 debug 包：debug 构建用的是 Android 默认调试签名，哈希必然对不上，
- * 本地直接跑、CI 打的 debug 渠道包都得能起来。注意 CI 的 debug 渠道包其实是用正式
- * keystore 签的（channel=debug 只是给 versionName 加后缀），它照样能过这里的校验。
- *
- * 这道校验是给「二次开发」看的，不是安全边界：改了包重新签名就跑不起来。
- * 云端升级接口里另有一套**独立**的签名核验（见 _rev/update_files/update/index.php 的
- * verify_client_signature，与 App 侧上报哈希的 UpdateChecker.packageSignature），
- * 两套各写一份、互不引用 —— 把这里删掉只是本地不再拦，上报的签名照样是假的，
- * 统计表收不到脏数据。**所以改这个文件时别顺手把上传那套「复用」过来。**
+ * Debug 构建跳过校验。CI 的 debug 渠道使用 Release 构建，仍会校验证书。
+ * 云端升级接口独立校验 UpdateChecker.packageSignature 上报的实际签名。
  */
 object SignatureGuard {
 
@@ -35,8 +26,8 @@ object SignatureGuard {
     private const val OFFICIAL_SIGNATURE =
         "9e7692d0d3f996476c81be80841fc638530eeb1285c8ba325b65ca47af190ec8"
 
-    /** 本包签名是不是官方的；null = 还没查过（进程内只查一次） */
-    private var official: Boolean? = null
+    /** 进程内只校验一次。 */
+    private var trustedSignature: Boolean? = null
 
     /** 弹窗是不是已经挂出来了（每个页面都建一次的话别弹一堆） */
     private var showing = false
@@ -46,7 +37,7 @@ object SignatureGuard {
         if (!isMainProcess(app)) return
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-                if (showing || isOfficial(activity)) return
+                if (showing || hasTrustedSignature(activity)) return
                 showing = true
                 // 等这份 decorView 真正挂到窗口上再弹，onCreate 里直接 show 会 BadTokenException
                 activity.window.decorView.post { showDialog(activity) }
@@ -61,12 +52,12 @@ object SignatureGuard {
         })
     }
 
-    private fun isOfficial(context: Context): Boolean {
-        official?.let { return it }
-        // debug 包不校验：调试签名必然对不上官方哈希
+    private fun hasTrustedSignature(context: Context): Boolean {
+        trustedSignature?.let { return it }
+        val expected = BuildConfig.SIGNING_CERT_SHA256.ifEmpty { OFFICIAL_SIGNATURE }
         val result = BuildConfig.DEBUG ||
-            readSignatures(context).any { it == OFFICIAL_SIGNATURE }
-        official = result
+            readSignatures(context).any { it == expected }
+        trustedSignature = result
         return result
     }
 
