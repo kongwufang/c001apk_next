@@ -1,0 +1,68 @@
+name: Build signed APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      SIGNING_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Build APK with repository signing key
+        env:
+          SIGN_KEYSTORE_BASE64: ${{ secrets.SIGN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for name in SIGN_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD SIGNING_CERT_SHA256; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing GitHub Actions configuration: $name"
+              exit 1
+            fi
+          done
+
+          umask 077
+          export KEYSTORE_PATH="$RUNNER_TEMP/c001apk-release.jks"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          printf '%s' "$SIGN_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          unset SIGN_KEYSTORE_BASE64
+          bash ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Verify APK certificate
+        run: |
+          expected=$(printf '%s' "$SIGNING_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          for apk in app/build/outputs/apk/release/*.apk; do
+            fingerprint=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" |
+              awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')
+            if [[ "$fingerprint" != "$expected" ]]; then
+              echo "::error::APK certificate does not match SIGNING_CERT_SHA256: $apk"
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
