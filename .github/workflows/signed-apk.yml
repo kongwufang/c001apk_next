@@ -4,7 +4,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: signed-apk-${{ github.ref }}
 
 defaults:
   run:
@@ -73,3 +76,35 @@ jobs:
           name: signed-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(sed -n 's/^VERSION_NAME=//p' version.properties | tr -d '\r')
+          tag="fork-$version"
+          apks=(app/build/outputs/apk/release/*.apk)
+          if [[ "${#apks[@]}" -ne 1 || ! -f "${apks[0]}" ]]; then
+            echo '::error::Expected one Release APK'
+            exit 1
+          fi
+          asset="c001apk_next-$version.apk"
+          cp "${apks[0]}" "$RUNNER_TEMP/$asset"
+
+          tag_sha=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+          if [[ -n "$tag_sha" && "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag belongs to another commit. Update version.properties before publishing."
+            exit 1
+          fi
+
+          if assets=$(gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null); then
+            if ! grep -Fxq -- "$asset" <<< "$assets"; then
+              gh release upload "$tag" "$RUNNER_TEMP/$asset"
+            fi
+          else
+            gh release create "$tag" "$RUNNER_TEMP/$asset" --target "$GITHUB_SHA" \
+              --title "c001apk_next $version" --notes 'Signed Android APK.'
+          fi
