@@ -13,6 +13,8 @@ import androidx.media3.common.VideoSize
 import com.example.c001apk.view.BadgedImageView
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.ShapeAppearancePathProvider
+import net.mikaelzero.mojito.view.sketch.core.SketchImageView
+import net.mikaelzero.mojito.view.sketch.core.zoom.ImageZoomer
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -55,6 +57,11 @@ internal class LivePhotoVideoLayer(private val image: View) {
         layout(image.left, image.top, image.right, image.bottom)
     }
 
+    // Observe, never replace, Sketch's gesture handling or its other matrix listeners.
+    private val zoomer = (image as? SketchImageView)?.zoomer
+    private val matrixListener = ImageZoomer.OnMatrixChangeListener {
+        videoSize?.let { fit(it) }
+    }
     private var hasFittedBounds = false
     private var hasFirstFrame = false
     private var videoSize: VideoSize? = null
@@ -65,7 +72,10 @@ internal class LivePhotoVideoLayer(private val image: View) {
         videoSize?.let { fit(it) }
     }
 
-    init { image.addOnLayoutChangeListener(layoutListener) }
+    init {
+        image.addOnLayoutChangeListener(layoutListener)
+        zoomer?.addOnMatrixChangeListener(matrixListener)
+    }
 
     fun onVideoSizeChanged(size: VideoSize) {
         videoSize = size
@@ -83,7 +93,12 @@ internal class LivePhotoVideoLayer(private val image: View) {
         val height = image.height - top - image.paddingBottom
         if (width <= 0 || height <= 0) return
         val matrix = Matrix()
-        if (scaleType == ImageView.ScaleType.CENTER_CROP) {
+        if (fitZoomedVideo(matrix, ratio, width, height)) {
+            // Keep the surface inside the viewport even when the CONTENT zooms/pans
+            // outside it. TextureView.setTransform, not a sibling/view property scale,
+            // must transform the decoded pixels as well as the source image.
+            texture.layout(left, top, left + width, top + height)
+        } else if (scaleType == ImageView.ScaleType.CENTER_CROP) {
             // Never resize the TextureView beyond the source bounds. Crop its content inside
             // the fixed viewport; otherwise a grid's videos overlap neighbouring cells.
             texture.layout(left, top, left + width, top + height)
@@ -113,12 +128,35 @@ internal class LivePhotoVideoLayer(private val image: View) {
         revealIfReady()
     }
 
+    private fun fitZoomedVideo(matrix: Matrix, ratio: Double, width: Int, height: Int): Boolean {
+        val source = zoomer ?: return false
+        if (!source.isWorking) return false
+        val drawable = source.drawableSize
+        if (drawable.width <= 0 || drawable.height <= 0) return false
+        // getDrawMatrix maps drawable pixels to the padded image content viewport;
+        // getDrawRect is its axis-aligned bounds (insufficient for rotated images).
+        // TextureView starts by stretching decoded content to its own width/height,
+        // so first map that rectangle to an aspect-correct rect in drawable space.
+        val fittedWidth = min(drawable.width.toDouble(), drawable.height * ratio).toFloat()
+        val fittedHeight = min(drawable.height.toDouble(), drawable.width / ratio).toFloat()
+        matrix.setScale(fittedWidth / width, fittedHeight / height)
+        matrix.postTranslate((drawable.width - fittedWidth) / 2f,
+            (drawable.height - fittedHeight) / 2f)
+        val drawMatrix = Matrix()
+        source.getDrawMatrix(drawMatrix)
+        matrix.postConcat(drawMatrix)
+        return true
+    }
+
     fun onRenderedFirstFrame() {
         hasFirstFrame = true
         revealIfReady()
     }
 
-    fun release() { image.removeOnLayoutChangeListener(layoutListener) }
+    fun release() {
+        image.removeOnLayoutChangeListener(layoutListener)
+        zoomer?.removeOnMatrixChangeListener(matrixListener)
+    }
 
     private fun revealIfReady() {
         if (!isRevealed && hasFittedBounds && hasFirstFrame) {
