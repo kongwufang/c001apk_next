@@ -12,6 +12,7 @@ import java.io.StringReader
 import java.net.URI
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.example.c001apk.util.report.ReportSession
 
 interface HeartbeatTransport {
     suspend fun register(): Registration
@@ -120,6 +121,15 @@ object HeartbeatProtocol {
             noticesJson = root.notices(),
         )
     }
+
+    /** Optional capability: a malformed/expired pair must not reject a valid heartbeat. */
+    fun parseReportSession(body: String): ReportSession? = runCatching {
+        val root = root(body)
+        val token = root.requiredString("session")
+        val expires = root.requiredLong("session_expires_at")
+        val time = root.requiredLong("time")
+        ReportSession(token, expires, time)
+    }.getOrNull()
 
     fun endpoint(value: String): HttpUrl = parseSafely {
         // Check the original URI too: HttpUrl normalizes an empty userinfo component away.

@@ -14,6 +14,7 @@ import android.os.SystemClock
 import com.example.c001apk.BuildConfig
 import com.example.c001apk.ui.others.HeartbeatBroadcastActivity
 import com.example.c001apk.util.heartbeat.*
+import com.example.c001apk.util.report.ReportManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
@@ -48,7 +49,7 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
     private val engine by lazy {
         HeartbeatEngine(
             transport = OkHttpHeartbeatTransport(::buildRegistrationRequest, registerClient,
-                clientBuilder().build()),
+                clientBuilder().build(), ReportManager::needsSession, ReportManager::acceptSession),
             onCommand = { command -> dispatch(command) },
             monotonicMillis = SystemClock::elapsedRealtime,
             onNotices = { raw -> ingestNotices(JSONObject().put("notices", JSONArray(raw))) },
@@ -58,6 +59,7 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
     fun install(app: Application) {
         if (installed) return
         installed = true
+        ReportManager.initialize(app)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 started++

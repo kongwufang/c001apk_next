@@ -463,6 +463,16 @@ function hbs_register_response(array $config, string $token, int $now): array
         'interval' => $config['interval'], 'retry_count' => $config['retry_count'], 'retry_interval' => $config['retry_interval']);
 }
 
+/** Opt-in only; report bearer is independent of the rotating heartbeat requestid. */
+function hbs_report_session(array $server, array $meta, int $now): array
+{
+    if (($server['HTTP_X_REQUEST_SESSION'] ?? '') !== 'true') {
+        return array();
+    }
+    require_once __DIR__ . '/report_session_lib.php';
+    return rps_mint($meta, $now);
+}
+
 function hbs_token_ttl(array $config): float
 {
     return $config['interval'] === 0 ? 10.0 : $config['interval'] * 1.5;
@@ -482,6 +492,8 @@ function hbs_register(array $server, array $config, float $clock): array
     try {
         $identityPath = hbs_row_path('identities', $identityKey);
         $identity = hbs_read_json($identityPath) ?? array();
+        // Optional report storage must be ready before superseding any existing heartbeat.
+        $reportFields = hbs_report_session($server, $meta, $now);
         if (isset($identity['session_key']) && preg_match('/^[a-f0-9]{64}$/D', $identity['session_key'])) {
             $oldKey = $identity['session_key'];
             $oldLock = hbs_lock('session', $oldKey);
@@ -528,7 +540,7 @@ function hbs_register(array $server, array $config, float $clock): array
         // A separate file prevents the old aggregator from treating registration as update acceptance.
         hbs_log(hbs_private_dir() . '/register-' . date('Ymd', $now) . '.log',
             hbs_access_row($meta, $server, $now, $config['interval'], 'beat_register'));
-        return array('status' => 200, 'body' => hbs_register_response($config, $token, $now));
+        return array('status' => 200, 'body' => array_merge(hbs_register_response($config, $token, $now), $reportFields));
     } finally {
         hbs_unlock($lock);
     }
@@ -563,7 +575,7 @@ function hbs_pick_commands(array $config, array $meta, array $delivered, int $no
 function hbs_beat(array $server, array $config, float $clock): array
 {
     $now = (int) floor($clock);
-    // Only this one application header is consumed. UA/device/network/signature/cookies are ignored.
+    // Device headers/cookies are ignored; X-Request-Session is a separate exact opt-in.
     $token = isset($server['HTTP_REQUESTID']) && is_string($server['HTTP_REQUESTID']) ? $server['HTTP_REQUESTID'] : '';
     $parts = hbs_token_parts($token);
     if ($parts === null) {
@@ -612,7 +624,8 @@ function hbs_beat(array $server, array $config, float $clock): array
         $identity['delivered'] = array_replace($identity['delivered'] ?? array(), $session['delivered'] ?? array());
         $commands = hbs_pick_commands($config, $meta, $identity['delivered'], $now);
         $nextToken = hbs_token($parts['id']);
-        $body = array('code' => 0, 'requestid' => $nextToken);
+        // Mint before consuming requestid: report storage failure leaves the bearer retryable.
+        $body = array_merge(array('code' => 0, 'requestid' => $nextToken), hbs_report_session($server, $meta, $now));
         foreach (array('interval', 'retry_count', 'retry_interval') as $key) {
             if (($session['settings'][$key] ?? null) !== $config[$key]) {
                 $body[$key] = $config[$key];

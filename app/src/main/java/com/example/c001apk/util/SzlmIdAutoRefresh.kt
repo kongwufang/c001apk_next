@@ -105,11 +105,20 @@ internal object SzlmIdAutoRefresh {
                     AppLog.i(LogModule.NET, "SzlmIdAutoRefresh", "自动刷新成功，已记录获取时间")
                     // Save first; never include the device identifier in the event.
                     notifyResult(app, success = true)
+                    com.example.c001apk.util.report.ReportManager.enqueueSzlmRotation("success", id)
+                } else {
+                    com.example.c001apk.util.report.ReportManager.enqueueSzlmRotation(
+                        "discarded", null,
+                        if (!PrefManager.autoRefreshSzlmId) "refresh_disabled" else "superseded",
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLog.w(LogModule.NET, "SzlmIdAutoRefresh", "自动刷新失败，保留原 ID 和获取时间：${e.javaClass.simpleName}")
+                com.example.c001apk.util.report.ReportManager.enqueueSzlmRotation(
+                    "failure", null, "generation_failed",
+                )
                 if (PrefManager.messageAccountGeneration == generation &&
                     PrefManager.autoRefreshSzlmId && PrefManager.onboarded &&
                     PrefManager.SZLMID == oldId && PrefManager.szlmIdLastObtainedAt == lastSuccess) {

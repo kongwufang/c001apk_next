@@ -21,6 +21,7 @@ foreach (array('conf.php', 'stat_lib.php', 'ip_lib.php') as $file) {
     copy(__DIR__ . '/fixtures/' . $file, $fixtureRoot . '/' . $file);
 }
 copy($source . '/heartbeat_session_lib.php', $fixtureRoot . '/heartbeat_session_lib.php');
+copy(dirname($source) . '/report/report_session_lib.php', $fixtureRoot . '/report_session_lib.php');
 foreach (array('heartbeat_registration_endpoint', 'heartbeat_endpoint') as $name) {
     mkdir($fixtureRoot . '/' . $name, 0700);
     copy($source . '/' . $name . '/index.php', $fixtureRoot . '/' . $name . '/index.php');
@@ -390,6 +391,66 @@ try {
         array('REMOTE_ADDR' => '192.0.2.222', 'HTTP_X_FORWARDED_FOR' => '198.51.100.77, 203.0.113.8')), 200,
         'XFF last-address fallback tolerates origin peer and prefix changes');
     check(hbs_normalize_ip('garbage') === '' && hbs_normalize_ip('') === '', 'invalid addresses cannot form a binding');
+
+    // Independent optional report capability: no default response changes, no heartbeat/IP dependency.
+    $reportClock = 2100000000;
+    config_fixture();
+    $reportHeaders = fixture_headers('0123456789abcdef', str_repeat('7', 32));
+    $noReport = register_fixture($reportHeaders, $reportClock);
+    check(!isset($noReport['body']['session']), 'report session opt-in only');
+    $reportHeaders['HTTP_X_REQUEST_SESSION'] = 'true';
+    $reportReg = register_fixture($reportHeaders, $reportClock + 1);
+    $reportToken = $reportReg['body']['session'];
+    check((bool) preg_match('/^r1\.[a-f0-9]{64}$/D', $reportToken), 'independent random report bearer');
+    check($reportReg['body']['session_expires_at'] === $reportClock + 1 + 86400, 'fixed 24h report expiry');
+    $reportBeat = beat_fixture($reportReg['body']['requestid'], $reportClock + 2, array('HTTP_X_REQUEST_SESSION' => 'true'));
+    expect_status($reportBeat, 200, 'opt-in beat');
+    check($reportBeat['body']['session'] !== $reportToken, 'explicit re-request mints new hash-only bearer');
+    $rejected = beat_fixture($reportReg['body']['requestid'], $reportClock + 3, array('HTTP_X_REQUEST_SESSION' => 'true'));
+    expect_status($rejected, 409, 'consumed heartbeat rejected');
+    check(!isset($rejected['body']['session']), 'rejected beat cannot mint session');
+    $reportRequest = array('REQUEST_METHOD' => 'POST', 'HTTP_SESSION' => $reportToken,
+        'HTTP_FUNCTION' => 'szlmid_rotation', 'REMOTE_ADDR' => '198.51.100.99',
+        'HTTP_X_CLIENT_SSAID' => 'spoofed');
+    $payload = '{"event_id":"test-event-1","result":"success","szlmid":"new-id","reason":"startup","nested":{"a":1}}';
+    $touchesBefore = count($GLOBALS['hbs_test_touches']);
+    $accessBefore = array();
+    foreach (glob(DATA_DIR . '/access-*.log') ?: array() as $file) { $accessBefore[$file] = file_get_contents($file); }
+    expect_status(rps_dispatch($reportRequest, $payload, $reportClock + 1000), 200, 'expired heartbeat and changed IP do not expire report');
+    expect_status(rps_dispatch($reportRequest, $payload, $reportClock + 1001), 200, 'idempotent retry');
+    $events = glob(rps_dir() . '/events/*/*.log') ?: array();
+    check(count($events) === 1, 'event ID records only once');
+    $event = rps_read($events[0]);
+    check($event['meta']['ssaid'] === '0123456789abcdef' && $event['meta']['uid'] === str_repeat('7', 32), 'immutable registered device identity');
+    check($event['ip'] === '198.51.100.99' && $event['function'] === 'szlmid_rotation' && $event['payload']['nested']['a'] === 1, 'payload IP and function recorded');
+    check(count($GLOBALS['hbs_test_touches']) === $touchesBefore, 'report does not touch statistics');
+    foreach ($accessBefore as $file => $text) { check(file_get_contents($file) === $text, 'report does not append shared access'); }
+    $newReportReg = register_fixture($reportHeaders, $reportClock + 1002);
+    expect_status(rps_dispatch($reportRequest, $payload, $reportClock + 1003), 200, 're-registration does not revoke old report bearer');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_SESSION' => $newReportReg['body']['session'])), $payload, $reportClock + 1004), 200, 'retry with refreshed bearer');
+    check(count(glob(rps_dir() . '/events/*/*.log') ?: array()) === 1, 'dedup survives bearer refresh');
+    expect_status(rps_dispatch($reportRequest, $payload, $reportClock + 86401), 401, 'exact expiry boundary');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_SESSION' => 'bad')), '', $reportClock + 10), 401, 'invalid report bearer');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_SESSION' => '')), '', $reportClock + 10), 400, 'missing session header');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_FUNCTION' => '../x')), '', $reportClock + 10), 400, 'invalid function');
+    foreach (array('[]', 'null', '1', '{broken') as $raw) {
+        expect_status(rps_dispatch($reportRequest, $raw, $reportClock + 10), 400, 'non-object or malformed JSON rejected');
+    }
+    expect_status(rps_dispatch($reportRequest, str_repeat('x', 65537), $reportClock + 10), 413, 'bounded body');
+    $boundary = '{"x":"' . str_repeat('x', 65528) . '"}';
+    check(strlen($boundary) === 65536, 'boundary fixture');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_FUNCTION' => 'future_function')), $boundary, $reportClock + 10), 200, '64KiB exact allowed');
+    foreach (array('{"result":"success","szlmid":""}', '{"result":"failure","szlmid":"old-id"}', '{"result":"discarded","szlmid":"old-id"}', '{"result":"other"}') as $raw) {
+        expect_status(rps_dispatch($reportRequest, $raw, $reportClock + 10), 400, 'invalid rotation outcome rejected');
+    }
+    expect_status(rps_dispatch($reportRequest, '{"result":"failure","szlmid":null}', $reportClock + 10), 200, 'failure without retained ID accepted');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('REQUEST_METHOD' => 'GET')), '', $reportClock + 10), 200, 'GET report allowed');
+    expect_status(rps_dispatch($reportRequest, '', $reportClock + 10), 200, 'POST body optional');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('REQUEST_METHOD' => 'PUT')), '', $reportClock + 10), 405, 'report method restricted');
+    foreach (array_merge(glob(rps_dir() . '/sessions/*/*.log') ?: array(), glob(rps_dir() . '/events/*/*.log') ?: array()) as $file) {
+        $text = file_get_contents($file);
+        check(strpos($text, $reportToken) === false && strpos($text, 'v2.') === false, 'no raw bearer persisted');
+    }
 
     // The actual wrappers use only the fixture root. CLI cannot inspect HTTP headers, but cookie stripping is executed.
     $_SERVER = array('REQUEST_METHOD' => 'GET', 'HTTP_REQUESTID' => 'bad-token');

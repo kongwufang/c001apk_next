@@ -16,6 +16,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
+import com.example.c001apk.util.report.ReportSession
 
 /**
  * Registration alone uses the host's full identity request and cookie policy.
@@ -31,6 +32,8 @@ class OkHttpHeartbeatTransport(
         .writeTimeout(15, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
         .build(),
+    private val requestReportSession: () -> Boolean = { false },
+    private val onReportSession: (ReportSession) -> Unit = {},
 ) : HeartbeatTransport {
     private val registrationClient = registerClient.newBuilder().apply {
         // BODY logging would expose the token minted by registration.
@@ -61,8 +64,8 @@ class OkHttpHeartbeatTransport(
             val headers = Headers.Builder()
                 .add("Host", request.header("Host") ?: request.url.host)
                 .add("requestid", token)
-                .build()
-            chain.proceed(request.newBuilder().headers(headers).build())
+            if (request.header("X-Request-Session") == "true") headers.add("X-Request-Session", "true")
+            chain.proceed(request.newBuilder().headers(headers.build()).build())
         }
     }.build()
 
@@ -72,20 +75,23 @@ class OkHttpHeartbeatTransport(
             .url(HeartbeatProtocol.REGISTER_URL)
             .get()
             .removeHeader("requestid")
+            .removeHeader("X-Request-Session")
+            .apply { if (wantsSession()) header("X-Request-Session", "true") }
             .build()
         if (request.header("X-Client-Network") !in setOf("cellular", "non_cellular")) {
             throw HeartbeatProtocolException("Missing registration network classification")
         }
         return exchange(registrationClient, request) { response, body ->
             if (!response.isSuccessful) throw IOException("Registration HTTP ${response.code}")
-            HeartbeatProtocol.parseRegistration(body)
+            HeartbeatProtocol.parseRegistration(body).also { deliverSession(body) }
         }
     }
 
     override suspend fun beat(endpoint: HttpUrl, requestId: String): HeartbeatReply {
         HeartbeatProtocol.requireEndpoint(endpoint)
         HeartbeatProtocol.requireRequestId(requestId)
-        val request = Request.Builder().url(endpoint).get().header("requestid", requestId).build()
+        val request = Request.Builder().url(endpoint).get().header("requestid", requestId)
+            .apply { if (wantsSession()) header("X-Request-Session", "true") }.build()
         return exchange(tokenClient, request) { response, body ->
             if (!response.isSuccessful && response.code != 409) {
                 throw IOException("Heartbeat HTTP ${response.code}")
@@ -94,7 +100,17 @@ class OkHttpHeartbeatTransport(
             if (response.code == 409 && reply.code != 409) {
                 throw HeartbeatProtocolException("Invalid registration challenge")
             }
+            if (reply.code == 0) deliverSession(body)
             reply
+        }
+    }
+
+    private fun wantsSession(): Boolean = runCatching(requestReportSession).getOrDefault(false)
+
+    private fun deliverSession(body: String) {
+        HeartbeatProtocol.parseReportSession(body)?.let { session ->
+            // Broker only publishes memory state and schedules its own worker; no report IO here.
+            runCatching { onReportSession(session) }
         }
     }
 

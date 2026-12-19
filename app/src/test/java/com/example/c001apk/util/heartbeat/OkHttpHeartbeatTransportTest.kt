@@ -159,6 +159,96 @@ class OkHttpHeartbeatTransportTest {
         assertEquals(0L, request.bodySize)
     }
 
+    @Test fun demandedSessionAddsOnlyOptInHeaderAndDeliversReusableBearer() = runBlocking {
+        var received: com.example.c001apk.util.report.ReportSession? = null
+        val transport = OkHttpHeartbeatTransport(::identityRequest, client, client,
+            requestReportSession = { true }, onReportSession = { received = it })
+        server.enqueue(MockResponse().setBody("""{"code":0,"requestid":"next","session":"r1.secret","session_expires_at":1800086400,"time":1800000000}"""))
+        assertEquals("next", transport.beat(endpoint(), "current").requestId)
+        val request = wire()
+        assertEquals("true", request.getHeader("X-Request-Session"))
+        assertEquals(setOf("requestid", "x-request-session"), request.headers.names()
+            .map { it.lowercase() }.filterNot { it == "host" || it.startsWith(":") }.toSet())
+        assertEquals("r1.secret", received!!.token)
+        assertEquals(86_400L, received!!.ttlSeconds)
+        assertFalse(received.toString().contains("r1.secret"))
+    }
+
+    @Test fun invalidOptionalSessionNeverInvalidatesValidRotatingHeartbeat() = runBlocking {
+        var deliveries = 0
+        val transport = OkHttpHeartbeatTransport(::identityRequest, client, client,
+            requestReportSession = { true }, onReportSession = { deliveries++ })
+        for (extra in listOf(
+            """"session":{},"session_expires_at":1800086400,"time":1800000000""",
+            """"session":"secret","session_expires_at":"1800086400","time":1800000000""",
+            """"session":"secret","session_expires_at":1800000000,"time":1800000000""",
+            """"session":"secret","time":1800000000""",
+            """"session":"secret","session_expires_at":1800086400""",
+        )) {
+            server.enqueue(MockResponse().setBody("""{"code":0,"requestid":"next",$extra}"""))
+            assertEquals("next", transport.beat(endpoint(), "current").requestId)
+            wire()
+        }
+        assertEquals(0, deliveries)
+    }
+
+    @Test fun registrationSupportsDemandAndBrokerExceptionCannotRejectHeartbeat() = runBlocking {
+        val registerClient = client.newBuilder().addInterceptor { chain ->
+            chain.proceed(chain.request().newBuilder().url(server.url("/register")).build())
+        }.build()
+        var delivered = 0
+        val transport = OkHttpHeartbeatTransport(::identityRequest, registerClient, client,
+            requestReportSession = { true }, onReportSession = { delivered++; error("broker failed") })
+        val extra = """, "session":"secret","session_expires_at":1800086400"""
+        server.enqueue(MockResponse().setBody(registrationBody().dropLast(1) + extra + "}"))
+        assertEquals("registered-secret", transport.register().requestId)
+        assertEquals("true", wire().getHeader("X-Request-Session"))
+        assertEquals(1, delivered)
+        server.enqueue(MockResponse().setBody("""{"code":0,"requestid":"next","session":"secret","session_expires_at":1800086400,"time":1800000000}"""))
+        assertEquals("next", transport.beat(endpoint(), "current").requestId)
+        wire()
+        assertEquals(2, delivered)
+    }
+
+    @Test fun reportTransportStripsIdentityAndLoggingAndRequiresHttp200CodeZero() = runBlocking {
+        val logs = mutableListOf<String>()
+        val dirty = client.newBuilder()
+            .addInterceptor(HttpLoggingInterceptor { logs += it }.apply { level = HttpLoggingInterceptor.Level.BODY })
+            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Authorization", "identity").build()) }
+            .addNetworkInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Cookie", "identity").build()) }
+            .build()
+        val http = com.example.c001apk.util.report.ReportHttpTransport(dirty, endpoint())
+        val event = com.example.c001apk.util.report.RotationReport.create("success", "new-sensitive-id", null, 100)
+        val session = com.example.c001apk.util.report.ReportSession("report-secret", 200, 100)
+        server.enqueue(MockResponse().setBody("""{"code":0}"""))
+        assertEquals(com.example.c001apk.util.report.ReportOutcome.SENT, http.send(event, session))
+        val request = wire()
+        assertEquals("POST", request.method)
+        assertEquals("report-secret", request.getHeader("session"))
+        assertEquals("szlmid_rotation", request.getHeader("function"))
+        assertEquals("application/json", request.getHeader("Content-Type"))
+        assertEquals(setOf("session", "function", "content-type", "content-length"), request.headers.names()
+            .map { it.lowercase() }.filterNot { it == "host" || it.startsWith(":") }.toSet())
+        assertTrue(request.body.readUtf8().contains("new-sensitive-id"))
+        assertTrue(logs.isEmpty())
+        for (response in listOf(
+            MockResponse().setResponseCode(201).setBody("""{"code":0}"""),
+            MockResponse().setBody("""{"code":1}"""),
+            MockResponse().setBody("""{"code":"0"}"""),
+            MockResponse().setChunkedBody("x".repeat(65537), 4096),
+            MockResponse().setResponseCode(302).setHeader("Location", endpoint()),
+        )) {
+            server.enqueue(response)
+            assertEquals(com.example.c001apk.util.report.ReportOutcome.RETRY, http.send(event, session))
+            wire()
+        }
+        server.enqueue(MockResponse().setResponseCode(401))
+        assertEquals(com.example.c001apk.util.report.ReportOutcome.UNAUTHORIZED, http.send(event, session))
+        wire()
+        assertEquals(7, server.requestCount)
+        assertTrue(logs.isEmpty())
+    }
+
     @Test fun registrationIsAlwaysFixedHttpsAndKeepsFullIdentityIncludingNetwork() = runBlocking {
         var captured: Request? = null
         val registerClient = client.newBuilder().addInterceptor { chain ->

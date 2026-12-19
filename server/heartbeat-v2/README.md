@@ -21,6 +21,13 @@ The fixed bootstrap URL is **`https://service.houlangs.cn/c001apk/heartbeat_regi
 
 ## HTTP API
 
+Optional reporting: deploy the adjacent `server/report` package's `report_session_lib.php`
+beside this library. Successful registration/heartbeat with exactly `X-Request-Session: true`
+adds an independent 24-hour `session` bearer and Unix `session_expires_at`; defaults remain
+unchanged. Every explicit opt-in mints a fresh hash-only bearer while older bearers keep their
+expiry. Report requests do not use or consume rotating `requestid`, and do not write heartbeat
+access/statistics data. See the report package README for deployment and the full report API.
+
 Both routes accept **GET only**, use JSON UTF-8 and `Cache-Control: no-store`, and send no cookies. Non-GET returns HTTP 405 `{ "code": 405, "time": epoch }` with `Allow: GET`. Invalid configuration/storage returns HTTP 503 `{ "code": 503, "time": epoch }`.
 
 ### Registration
