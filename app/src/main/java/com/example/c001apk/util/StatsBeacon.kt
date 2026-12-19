@@ -205,11 +205,6 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
 
     /**
      * 本包签名证书 SHA-256（小写 hex）
-     *
-     * ⚠️ 第三次实现这份逻辑（[SignatureGuard] / [UpdateChecker] 各有一份 ✓）
-     *   这不是偷懒 ✗ 是**故意的** ✓
-     *   用户的要求就是「哪怕别人把升级那边换成自己的实现，统计也不能丢」✓
-     *   ⇒ 三份互不引用 ✓ 删掉任何一份其它两份照常工作 ✓
      */
     private fun packageSignature(pkg: String): String? = runCatching {
         val pm = ctx.packageManager
