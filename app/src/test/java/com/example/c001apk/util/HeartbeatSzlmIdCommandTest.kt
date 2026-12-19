@@ -1,6 +1,7 @@
 package com.example.c001apk.util
 
 import android.app.Application
+import com.example.c001apk.MyApplication
 import com.example.c001apk.util.heartbeat.*
 import org.junit.Assert.*
 import org.junit.Before
