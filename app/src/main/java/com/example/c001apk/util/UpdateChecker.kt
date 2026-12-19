@@ -173,6 +173,10 @@ object UpdateChecker {
 
     /**
      * 本包签名证书的 SHA-256（小写 hex；多签名时取第一个）。
+     *
+     * 独立实现：**刻意不去调 [SignatureGuard] 里那套同类逻辑**。本机那套是弹给用户看的，
+     * 二次开发的人图省事把它删掉时，只要没顺手把这里也改了，上报的仍然是他真实包的签名，
+     * 服务端就能认出不是官方包，统计表进不了脏数据。改这个方法之前先想清楚这一点。
      */
     private fun packageSignature(pm: PackageManager, pkg: String): String? = runCatching {
         @Suppress("DEPRECATION")

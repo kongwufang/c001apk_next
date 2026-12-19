@@ -94,14 +94,6 @@ val buildTime = DateTimeFormatter
     .withZone(ZoneId.of("Asia/Shanghai"))
     .format(Instant.now())
 
-val localProperties = Properties().also { properties ->
-    val propertiesFile = rootProject.file("local.properties")
-    if (propertiesFile.exists()) propertiesFile.inputStream().use(properties::load)
-}
-
-fun signingProperty(name: String): String? =
-    providers.environmentVariable(name).orNull ?: localProperties.getProperty(name)
-
 android {
     // 注意：namespace 决定 R / ViewBinding / DataBinding 生成类的包名，
     // 源码里全是 import com.example.c001apk.R / com.example.c001apk.databinding.*，不能跟着改名
@@ -125,12 +117,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    val config = signingProperty("KEYSTORE_PATH")?.let {
+    val localProperties = Properties().also {
+        val properties = rootProject.file("local.properties")
+        if (properties.exists())
+            it.load(properties.inputStream())
+    }
+    val config = localProperties.getProperty("KEYSTORE_PATH")?.let {
         signingConfigs.create("release") {
             storeFile = file(it)
-            storePassword = signingProperty("KEYSTORE_PASSWORD")
-            keyAlias = signingProperty("KEY_ALIAS")
-            keyPassword = signingProperty("KEY_PASSWORD")
+            storePassword = localProperties.getProperty("KEYSTORE_PASSWORD")
+            keyAlias = localProperties.getProperty("KEY_ALIAS")
+            keyPassword = localProperties.getProperty("KEY_PASSWORD")
             enableV2Signing = true
             enableV3Signing = true
         }
