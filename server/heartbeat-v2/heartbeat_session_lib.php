@@ -146,7 +146,7 @@ function hbs_validate_config(array $config): array
     $ids = array();
     $clean = array();
     foreach ($config['commands'] as $command) {
-        if (!is_array($command) || array_diff(array_keys($command), array('id', 'type', 'title', 'message', 'target', 'enabled', 'expires_at'))) {
+        if (!is_array($command) || array_diff(array_keys($command), array('id', 'type', 'title', 'message', 'target', 'enabled', 'expires_at', 'szlmid'))) {
             throw new RuntimeException('invalid command');
         }
         $id = $command['id'] ?? null;
@@ -155,8 +155,17 @@ function hbs_validate_config(array $config): array
             throw new RuntimeException('command IDs must be unique and must not start hbs-');
         }
         $ids[$id] = true;
-        if (!in_array($command['type'] ?? null, array('register', 'offline', 'refresh_notice', 'check_update', 'broadcast', 'exit'), true)) {
+        if (!in_array($command['type'] ?? null, array('register', 'offline', 'refresh_notice', 'check_update', 'broadcast', 'exit', 'set_szlmid'), true)) {
             throw new RuntimeException('invalid command type');
+        }
+        if ($command['type'] === 'set_szlmid') {
+            $szlmid = $command['szlmid'] ?? null;
+            if (!is_string($szlmid) || strlen($szlmid) < 1 || strlen($szlmid) > 4096
+                || preg_match('/[^\x21-\x7e]|;/', $szlmid)) {
+                throw new RuntimeException('invalid command szlmid');
+            }
+        } elseif (array_key_exists('szlmid', $command)) {
+            throw new RuntimeException('unexpected command szlmid');
         }
         foreach (array('title' => 256, 'message' => 8192) as $field => $limit) {
             if (isset($command[$field]) && (!is_string($command[$field]) || strlen($command[$field]) > $limit)) {
@@ -292,7 +301,7 @@ function hbs_metadata(array $server): array
             throw new InvalidArgumentException('ua blocked');
         }
     }
-    return array(
+    $meta = array(
         'api' => hbs_header($server, 'HTTP_X_CLIENT_API', 64),
         'improve' => hbs_header($server, 'HTTP_X_CLIENT_IMPROVE', 8),
         'uid' => $uid,
@@ -308,6 +317,15 @@ function hbs_metadata(array $server): array
         'sig' => strtolower(hbs_header($server, 'HTTP_X_APP_SIGNATURE', 128)), // Log only, never an admission rule.
         'network' => $network,
     );
+    // Optional non-identity feature negotiation. Never let sanitization turn an invalid
+    // token into a supported capability, or trust a skinny request to upgrade a session.
+    $capabilities = $server['HTTP_X_HEARTBEAT_CAPABILITIES'] ?? null;
+    if (is_string($capabilities) && strlen($capabilities) <= 4096
+        && !preg_match('/[^\x20-\x7e]/', $capabilities)) {
+        $tokens = array_map('trim', explode(',', $capabilities));
+        $meta['heartbeat_capabilities'] = in_array('set_szlmid', $tokens, true) ? array('set_szlmid') : array();
+    }
+    return $meta;
 }
 
 function hbs_stat_touch(array $meta, string $ip): string
@@ -470,6 +488,8 @@ function hbs_report_session(array $server, array $meta, int $now): array
         return array();
     }
     require_once __DIR__ . '/report_session_lib.php';
+    // Heartbeat command negotiation is not part of the independent report snapshot.
+    unset($meta['heartbeat_capabilities']);
     return rps_mint($meta, $now);
 }
 
@@ -562,12 +582,17 @@ function hbs_pick_commands(array $config, array $meta, array $delivered, int $no
             || isset($delivered[$command['id']])) {
             continue;
         }
+        if ($command['type'] === 'set_szlmid'
+            && (!is_array($meta['heartbeat_capabilities'] ?? null)
+                || !in_array('set_szlmid', $meta['heartbeat_capabilities'], true))) {
+            continue;
+        }
         $target = $command['target'];
         if (($target['all'] ?? false) !== true && !in_array($meta['ssaid'], $target['ssaids'] ?? array(), true)
             && !in_array($meta['uid'], $target['uids'] ?? array(), true)) {
             continue;
         }
-        $commands[] = array_intersect_key($command, array_flip(array('id', 'type', 'title', 'message')));
+        $commands[] = array_intersect_key($command, array_flip(array('id', 'type', 'title', 'message', 'szlmid')));
     }
     return $commands;
 }

@@ -89,6 +89,9 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
             HeartbeatCommandType.REGISTER, HeartbeatCommandType.OFFLINE -> Unit // Engine owns state.
             HeartbeatCommandType.REFRESH_NOTICE -> commands.launch { NoticeRepo.refreshFromHeartbeat() }
             HeartbeatCommandType.CHECK_UPDATE -> commands.launch { SelfUpdates.refreshFromHeartbeat() }
+            HeartbeatCommandType.SET_SZLMID -> withContext(Dispatchers.Main) {
+                check(HeartbeatSzlmIdCommand.apply(command)) { "Identifier command could not be saved" }
+            }
             HeartbeatCommandType.BROADCAST, HeartbeatCommandType.EXIT -> withContext(Dispatchers.Main) {
                 val exit = command.type == HeartbeatCommandType.EXIT
                 HeartbeatBroadcastActivity.show(ctx, command.title, command.message, exit)
@@ -178,6 +181,7 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
                 .header(ServerIdentity.HEADER_API, ServerIdentity.API_VERSION.toString())
             .header("X-Client-Code", BuildConfig.VERSION_CODE.toString())
             .header("X-Client-Network", networkKind())
+            .header("X-Heartbeat-Capabilities", "set_szlmid")
             .header("X-Install-Time", info.firstInstallTime.toString())
             .header("X-Update-Time", info.lastUpdateTime.toString())
 
