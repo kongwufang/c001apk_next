@@ -664,6 +664,9 @@ class ReplyActivity : BaseActivity<ActivityReplyBinding>(),
         lifecycleScope.launch {
             EmojiPackStore.state.collect { emojiBinder.refresh() }
         }
+        lifecycleScope.launch {
+            EmojiPackUpdater.state.collect { emojiBinder.updateDownloadState(it) }
+        }
     }
 
     private val countDownTimer: CountDownTimer = object : CountDownTimer(100000, 50) {

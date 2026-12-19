@@ -10,7 +10,9 @@ import android.os.Bundle
 import com.example.c001apk.util.AppLog
 import com.example.c001apk.util.LogModule
 import com.example.c001apk.util.PrefManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +55,7 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
         .callTimeout(30, TimeUnit.SECONDS)
         .build()
     private val gate = Mutex()
+    private val downloadPolicy = EmojiPackDownloadPolicy()
     private lateinit var app: Context
     private var started = false
     private var pending: EmojiPackRelease? = null
@@ -79,32 +82,45 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
         check()
     }
 
+    /** Publish the job before Main.immediate can emit state to reentrant collectors. */
+    private fun launchJob(block: suspend CoroutineScope.() -> Unit) {
+        val next = scope.launch(start = CoroutineStart.LAZY, block = block)
+        job = next
+        next.start()
+    }
+
     /** Looks for a newer release; safe to call repeatedly on the main thread. */
     private fun check() {
         if (!::app.isInitialized || !started || job?.isActive == true) return
-        job = scope.launch {
-            mutableState.value = State.Checking
-            val release = try {
-                fetchRelease()
-            } catch (error: Throwable) {
-                AppLog.w(LogModule.CARD, "EmojiPack", "check failed: ${error.javaClass.simpleName}")
-                null
-            }
-            if (release == null) {
-                mutableState.value = State.Failed(pending?.version ?: 0)
-                return@launch
-            }
-            val installed = EmojiPackStore.version()
-            if (release.version <= installed) {
-                mutableState.value = State.Ready(installed, updated = false)
-                return@launch
-            }
-            pending = release
-            if (unmetered() || PrefManager.emojiPackDownloadOnMetered) {
-                download(release)
-            } else {
-                waitingForWifi = true
-                mutableState.value = State.WaitingForWifi(release.version)
+        launchJob {
+            try {
+                mutableState.value = State.Checking
+                val release = try {
+                    fetchRelease()
+                } catch (error: Throwable) {
+                    if (error is CancellationException) throw error
+                    AppLog.w(LogModule.CARD, "EmojiPack", "check failed: ${error.javaClass.simpleName}")
+                    null
+                }
+                if (release == null) {
+                    mutableState.value = State.Failed(pending?.version ?: 0)
+                    return@launchJob
+                }
+                val installed = EmojiPackStore.version()
+                if (release.version <= installed) {
+                    mutableState.value = State.Ready(installed, updated = false)
+                    return@launchJob
+                }
+                pending = release
+                val allowMetered = downloadPolicy.takeAuthorization()
+                if (canDownload(allowMetered)) {
+                    download(release, allowMetered)
+                } else {
+                    waitingForWifi = true
+                    mutableState.value = State.WaitingForWifi(release.version)
+                }
+            } finally {
+                downloadPolicy.clearAuthorization()
             }
         }
     }
@@ -115,6 +131,35 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
         if (state.value is State.Checking || state.value is State.Downloading) return
         check()
     }
+
+    /**
+     * Authorizes one explicit attempt, including metered data, without changing preferences.
+     * A request during a manifest check joins that check; one during a download is a no-op.
+     * Known releases are retried directly, otherwise the manifest is checked again.
+     */
+    fun downloadNow() {
+        scope.launch {
+            if (!::app.isInitialized || !started) return@launch
+            val active = job?.isActive == true
+            if (!downloadPolicy.request(active, state.value is State.Checking)) return@launch
+            val release = pending
+            if (release == null) {
+                check()
+            } else {
+                val allowMetered = downloadPolicy.takeAuthorization()
+                launchJob {
+                    try {
+                        download(release, allowMetered)
+                    } finally {
+                        downloadPolicy.clearAuthorization()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun canDownload(allowMetered: Boolean): Boolean =
+        downloadPolicy.canDownload(allowMetered, unmetered(), PrefManager.emojiPackDownloadOnMetered)
 
     private suspend fun fetchRelease(): EmojiPackRelease? = withContext(Dispatchers.IO) {
         val request = Request.Builder()
@@ -130,9 +175,9 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private suspend fun download(release: EmojiPackRelease) {
+    private suspend fun download(release: EmojiPackRelease, allowMetered: Boolean = false) {
         gate.withLock {
-            if (!unmetered() && !PrefManager.emojiPackDownloadOnMetered) {
+            if (!canDownload(allowMetered)) {
                 waitingForWifi = true
                 mutableState.value = State.WaitingForWifi(release.version)
                 return
@@ -157,6 +202,7 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
                 mutableState.value = State.Ready(pack.version, updated = true)
                 AppLog.i(LogModule.CARD, "EmojiPack", "installed v${pack.version} (${pack.codes.size} emoji)")
             } catch (error: Throwable) {
+                if (error is CancellationException) throw error
                 AppLog.w(LogModule.CARD, "EmojiPack", "install failed: ${error.javaClass.simpleName}")
                 mutableState.value = State.Failed(release.version)
             } finally {
@@ -165,7 +211,14 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private fun downloadArchive(release: EmojiPackRelease, target: File): Boolean {
+    private fun updateStateProgress(version: Int, percent: Int) {
+        val current = mutableState.value as? State.Downloading ?: return
+        if (current.version == version && percent > current.percent) {
+            mutableState.value = current.copy(percent = percent.coerceIn(0, 100))
+        }
+    }
+
+    private suspend fun downloadArchive(release: EmojiPackRelease, target: File): Boolean {
         val partial = File(target.parentFile, target.name + ".part")
         return try {
             val request = Request.Builder().url(release.url).build()
@@ -175,6 +228,7 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
                 if (body.contentLength() > release.sizeBytes) return false
                 val digest = MessageDigest.getInstance("SHA-256")
                 var read = 0L
+                var lastPercent = 0
                 partial.outputStream().buffered().use { output ->
                     body.byteStream().use { input ->
                         val buffer = ByteArray(32 * 1024)
@@ -185,6 +239,13 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
                             if (read > release.sizeBytes) return false
                             digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
+                            val percent = (read * 100 / release.sizeBytes).toInt()
+                            if (percent > lastPercent) {
+                                lastPercent = percent
+                                withContext(Dispatchers.Main.immediate) {
+                                    updateStateProgress(release.version, percent)
+                                }
+                            }
                         }
                     }
                 }
@@ -194,6 +255,7 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
             }
             true
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             AppLog.w(LogModule.CARD, "EmojiPack", "download failed: ${error.javaClass.simpleName}")
             false
         } finally {
@@ -224,8 +286,8 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
         if (!started || job?.isActive == true) return
         val release = pending
         if (waitingForWifi && release != null) {
-            if (unmetered() || PrefManager.emojiPackDownloadOnMetered) {
-                job = scope.launch { download(release) }
+            if (canDownload(allowMetered = false)) {
+                launchJob { download(release) }
             }
         } else if (state.value is State.Failed) {
             check()
@@ -238,4 +300,28 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
     override fun onActivityStopped(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) = Unit
+}
+
+/** Main-thread-confined, transient authorization; never persisted to preferences. */
+internal class EmojiPackDownloadPolicy {
+    private var explicitAttempt = false
+
+    /** Returns true only when the caller should start a new job. */
+    fun request(jobActive: Boolean, checking: Boolean): Boolean {
+        if (jobActive) {
+            if (checking) explicitAttempt = true
+            return false
+        }
+        explicitAttempt = true
+        return true
+    }
+
+    fun takeAuthorization(): Boolean = explicitAttempt.also { explicitAttempt = false }
+
+    fun clearAuthorization() {
+        explicitAttempt = false
+    }
+
+    fun canDownload(allowMetered: Boolean, unmetered: Boolean, preferenceAllowsMetered: Boolean): Boolean =
+        allowMetered || unmetered || preferenceAllowsMetered
 }
