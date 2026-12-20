@@ -12,6 +12,7 @@ import java.io.StringReader
 import java.net.URI
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.example.c001apk.util.report.ReportSession
 
 interface HeartbeatTransport {
     suspend fun register(): Registration
@@ -43,6 +44,7 @@ enum class HeartbeatCommandType(val wireName: String) {
     CHECK_UPDATE("check_update"),
     BROADCAST("broadcast"),
     EXIT("exit"),
+    SET_SZLMID("set_szlmid"),
 }
 
 data class HeartbeatCommand(
@@ -50,8 +52,21 @@ data class HeartbeatCommand(
     val type: HeartbeatCommandType,
     val title: String? = null,
     val message: String? = null,
+    val szlmid: String? = null,
 ) {
-    init { require(id.isNotBlank()) }
+    init {
+        require(id.isNotBlank())
+        if (type == HeartbeatCommandType.SET_SZLMID) {
+            require(isValidSzlmId(szlmid)) { "Invalid heartbeat identifier command" }
+        } else require(szlmid == null) { "Unexpected heartbeat identifier field" }
+    }
+
+    override fun toString(): String = "HeartbeatCommand(type=$type, szlmid=<redacted>)"
+
+    companion object {
+        fun isValidSzlmId(value: String?): Boolean = !value.isNullOrEmpty() && value.length <= 4096 &&
+            value.all { it.code in 0x21..0x7e && it != ';' }
+    }
 }
 
 data class HeartbeatReply(
@@ -120,6 +135,15 @@ object HeartbeatProtocol {
             noticesJson = root.notices(),
         )
     }
+
+    /** Optional capability: a malformed/expired pair must not reject a valid heartbeat. */
+    fun parseReportSession(body: String): ReportSession? = runCatching {
+        val root = root(body)
+        val token = root.requiredString("session")
+        val expires = root.requiredLong("session_expires_at")
+        val time = root.requiredLong("time")
+        ReportSession(token, expires, time)
+    }.getOrNull()
 
     fun endpoint(value: String): HttpUrl = parseSafely {
         // Check the original URI too: HttpUrl normalizes an empty userinfo component away.
@@ -223,6 +247,7 @@ object HeartbeatProtocol {
                     ?: invalid("Unknown heartbeat command"),
                 title = item.optionalString("title"),
                 message = item.optionalString("message"),
+                szlmid = item.optionalString("szlmid"),
             )
         }
     }

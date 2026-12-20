@@ -44,8 +44,7 @@ abstract class BaseViewActivity<VM : BaseAppViewModel> : MaterialActivity() {
      *
      * 关键是**什么时候解析**：rikkax 的 MaterialActivity 把「配色 / 夜间」overlay apply 到
      * theme 上的时机晚于 onCreate（在 [onPostCreate]），所以这里不能只靠 onCreate 那一次
-     * ——那时读到的还是亮色 colorSurface，暗色模式下页面底色会一直停在浅色（详情页顶栏
-     * 是 `android:background="@null"`，会把这条错误底色直接暴露在状态栏区域）。
+     * ——那时读到的还是亮色 colorSurface，暗色模式下透明顶栏和状态栏后方会露出错误的浅色底色。
      * 幂等，重复调用只是重设一次背景色。
      *
      * 用 `peekDecorView()` 而不是 `window.decorView`：后者会把 DecorView 立刻创建出来，

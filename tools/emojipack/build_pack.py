@@ -28,7 +28,7 @@ IMAGES = Path(__file__).with_name('images')
 NIUNIU = ROOT / '_rev/emojipack/niuniu'
 DIST = ROOT / '_rev/emojipack/dist'
 MANIFEST = ROOT / 'server/emojipack/stable.json'
-BASE_URL = 'https://cdn1.houlangs.cn/c001apk/emojipack'
+BASE_URL = 'https://oss-rains.service.houlangs.cn/c001apk/emojipack'
 BUCKET = 'houlangs'
 KEY_PREFIX = 'c001apk/emojipack'
 

@@ -14,6 +14,7 @@ import android.os.SystemClock
 import com.example.c001apk.BuildConfig
 import com.example.c001apk.ui.others.HeartbeatBroadcastActivity
 import com.example.c001apk.util.heartbeat.*
+import com.example.c001apk.util.report.ReportManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
@@ -48,7 +49,7 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
     private val engine by lazy {
         HeartbeatEngine(
             transport = OkHttpHeartbeatTransport(::buildRegistrationRequest, registerClient,
-                clientBuilder().build()),
+                clientBuilder().build(), ReportManager::needsSession, ReportManager::acceptSession),
             onCommand = { command -> dispatch(command) },
             monotonicMillis = SystemClock::elapsedRealtime,
             onNotices = { raw -> ingestNotices(JSONObject().put("notices", JSONArray(raw))) },
@@ -58,6 +59,7 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
     fun install(app: Application) {
         if (installed) return
         installed = true
+        ReportManager.initialize(app)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 started++
@@ -87,6 +89,9 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
             HeartbeatCommandType.REGISTER, HeartbeatCommandType.OFFLINE -> Unit // Engine owns state.
             HeartbeatCommandType.REFRESH_NOTICE -> commands.launch { NoticeRepo.refreshFromHeartbeat() }
             HeartbeatCommandType.CHECK_UPDATE -> commands.launch { SelfUpdates.refreshFromHeartbeat() }
+            HeartbeatCommandType.SET_SZLMID -> withContext(Dispatchers.Main) {
+                check(HeartbeatSzlmIdCommand.apply(command)) { "Identifier command could not be saved" }
+            }
             HeartbeatCommandType.BROADCAST, HeartbeatCommandType.EXIT -> withContext(Dispatchers.Main) {
                 val exit = command.type == HeartbeatCommandType.EXIT
                 HeartbeatBroadcastActivity.show(ctx, command.title, command.message, exit)
@@ -176,6 +181,7 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
                 .header(ServerIdentity.HEADER_API, ServerIdentity.API_VERSION.toString())
             .header("X-Client-Code", BuildConfig.VERSION_CODE.toString())
             .header("X-Client-Network", networkKind())
+            .header("X-Heartbeat-Capabilities", "set_szlmid")
             .header("X-Install-Time", info.firstInstallTime.toString())
             .header("X-Update-Time", info.lastUpdateTime.toString())
 

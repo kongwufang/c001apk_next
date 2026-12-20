@@ -37,7 +37,7 @@ internal object LocalDuidClient {
     suspend fun fetch(context: Context): String = withContext(Dispatchers.IO) {
         val ssaid = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
         val template = context.resources.openRawResource(R.raw.szlm_template).bufferedReader().use { it.readText() }
-        val body = LocalDuidProtocol.encode(LocalDuidProtocol.payload(template, ssaid))
+        val body = LocalDuidProtocol.encode(LocalDuidProtocol.payload(template, ssaid, PrefManager.userRandomId))
         val request = Request.Builder()
             .url(LocalDuidProtocol.URL)
             .header("User-Agent", "Dalvik/2.1.0 (Linux; U; Android ${Build.VERSION.RELEASE}; ${Build.MODEL} Build/${Build.ID})")

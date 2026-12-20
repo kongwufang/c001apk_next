@@ -21,6 +21,13 @@ The fixed bootstrap URL is **`https://service.houlangs.cn/c001apk/heartbeat_regi
 
 ## HTTP API
 
+Optional reporting: deploy the adjacent `server/report` package's `report_session_lib.php`
+beside this library. Successful registration/heartbeat with exactly `X-Request-Session: true`
+adds an independent 24-hour `session` bearer and Unix `session_expires_at`; defaults remain
+unchanged. Every explicit opt-in mints a fresh hash-only bearer while older bearers keep their
+expiry. Report requests do not use or consume rotating `requestid`, and do not write heartbeat
+access/statistics data. See the report package README for deployment and the full report API.
+
 Both routes accept **GET only**, use JSON UTF-8 and `Cache-Control: no-store`, and send no cookies. Non-GET returns HTTP 405 `{ "code": 405, "time": epoch }` with `Allow: GET`. Invalid configuration/storage returns HTTP 503 `{ "code": 503, "time": epoch }`.
 
 ### Registration
@@ -33,6 +40,8 @@ Both routes accept **GET only**, use JSON UTF-8 and `Cache-Control: no-store`, a
 - `X-Client-Network`: exactly **`cellular`** or **`non_cellular`**. No aliases, trimming, case folding, or extra transport states.
 
 The saved snapshot also retains `X-Client-Api`, `X-Client-Improve`, `X-Client-Version`, `X-Client-Code`, `X-Install-Source`, `X-Install-Origin`, `X-Install-Time`, `X-Update-Time`, `X-App-Signature`, and platform. As with the old endpoint, these other fields may be empty. Signature is sanitized and logged only; it is never an admission rule. Invalid required metadata returns HTTP 400 `{ "code": 400, "time": epoch }` without a session or shared access row.
+
+New clients advertise **`X-Heartbeat-Capabilities: set_szlmid` on registration only**. This optional, non-identity header is a comma-separated, case-sensitive list (surrounding spaces are trimmed). Only the exact supported token is retained in private session `meta.heartbeat_capabilities`, an array; unknown tokens are ignored. Non-ASCII/control-containing or over-4096-byte headers are ignored. Without the header, the legacy metadata shape is unchanged. Capabilities add no response or access/registration-log fields and do not alter report sessions. Skinny headers cannot change the registered capabilities. Legacy clients and pre-feature sessions never receive `set_szlmid`, because their command parsers may reject unknown types.
 
 The default successful HTTP 200 response is:
 
@@ -101,7 +110,13 @@ Commands are optional root entries:
 }
 ```
 
-Types are exactly `register`, `offline`, `refresh_notice`, `check_update`, `broadcast`, and `exit`. Optional `title` and `message` are passed through. The client owns execution: `register` uses the fixed bootstrap, `offline` stops the current engine, and `exit` with a message must show the broadcast before the main process is killed. Notice refresh/update/broadcast are dispatched by the client agent. The server marks `register`/`offline`/`exit` sessions terminal. Both consumed and newly issued tokens from that terminal session receive 409 until a new registration. Registration itself never delivers a configured command.
+Types are exactly `register`, `offline`, `refresh_notice`, `check_update`, `broadcast`, `exit`, and `set_szlmid`. Optional `title` and `message` are passed through. The client owns execution: `register` uses the fixed bootstrap, `offline` stops the current engine, and `exit` with a message must show the broadcast before the main process is killed. Notice refresh/update/broadcast are dispatched by the client agent. The server marks `register`/`offline`/`exit` sessions terminal. Both consumed and newly issued tokens from that terminal session receive 409 until a new registration. Registration itself never delivers a configured command.
+
+`set_szlmid` requires a `szlmid` string: **1..4096 bytes of visible ASCII (`0x21`..`0x7e`), excluding semicolon (`;`)**. Empty values, whitespace, controls, Unicode and non-string values are invalid; there is no trimming/coercion. The field is forbidden on every other command type. Delivery requires both the explicit audience match and the registered `set_szlmid` capability. Unsupported clients skip the command without marking its ID delivered, so upgrading and re-registering can receive it. It does not terminate the heartbeat session. For example, a targeted private-config command (not an enabled default) is:
+
+```json
+{"id":"set-szlmid-device-20261220-v1","type":"set_szlmid","szlmid":"new-device-id","target":{"ssaids":["1234567890abcdef"]}}
+```
 
 ## Private configuration schema
 
@@ -142,13 +157,14 @@ A targeted example, **not an enabled default**:
 Each command has:
 
 - Required `id`: unique within config, 1..128 ASCII characters. Start alphanumeric, then alphanumeric or `_ . : -`. Prefix `hbs-` is reserved for server recovery. IDs are immutable: changed action/text requires a **new ID**. Delivered IDs survive re-registration for the identity's retention lifetime.
-- Required `type`: one of the six types above.
+- Required `type`: one of the seven types above.
 - Required `target`: `ssaids` and/or `uids` arrays of complete lowercase hex IDs, or an explicit boolean `all: true` for a deliberate production broadcast. SSAID length 8..32; UID exactly 32. Either exact ID matches; there are no prefixes, substring, IP, regex, or implicit global audiences. `all: false` alone does not match anyone and is rejected as empty.
 - Optional `title` (string, at most 256 bytes) and `message` (string, at most 8192 bytes).
+- Required `szlmid` for `set_szlmid` only: the exact visible-ASCII, semicolon-free 1..4096-byte value described above.
 - Optional `enabled` boolean, defaults true.
 - Optional `expires_at` integer epoch, expired when `now >= expires_at`.
 
-Only `id`, `type`, `title`, and `message` are sent. Delivery is once per exact `(ssaid, uid)` identity while retained. Remove completed commands periodically. The supplied default/example has **no commands**; every delivery test targets an exact test SSAID/UID. Explicit all-audience support is covered only by schema validation, with no global test command enabled or delivered.
+Only `id`, `type`, `title`, `message`, and (for `set_szlmid`) `szlmid` are sent. Delivery is once per exact `(ssaid, uid)` identity while retained, including `set_szlmid` across re-registration. Use a new ID when changing the value. Remove completed commands periodically. The supplied default/example has **no commands**; every delivery test targets an exact test SSAID/UID. Explicit all-audience support is covered only by schema validation, with no global test command enabled or delivered.
 
 ## File storage, concurrency, retention, and cleanup
 
@@ -207,7 +223,7 @@ php -l heartbeat_endpoint/index.php
 php -l cleanup.php
 ```
 
-The suite creates a unique system-temp c001apk root, copies the staged library/wrappers, and uses only `tests/fixtures/{conf,stat_lib,ip_lib}.php` stubs. It never imports parent-site libraries or contacts an endpoint. Shutdown cleanup verifies its generated-root prefix and system-temp parent. Coverage includes immediate first beat, rotation, consumed-token 409 without double logs/stat effects, unknown/expired errors, fractional exact expiry boundaries, interval0's 10 seconds, current-config freshness, no timing/retry policy caps, zero/day/no-rate-floor behavior, command targeting and once-only delivery, all six types including exit message, re-registration, both network states, saved metadata/stat first-seen, complete HTTPS endpoint, fail-closed config, long row cleanup, real wrapper delegation, and token exclusion from logs.
+The suite creates a unique system-temp c001apk root, copies the staged library/wrappers, and uses only `tests/fixtures/{conf,stat_lib,ip_lib}.php` stubs. It never imports parent-site libraries or contacts an endpoint. Shutdown cleanup verifies its generated-root prefix and system-temp parent. Coverage includes immediate first beat, rotation, consumed-token 409 without double logs/stat effects, unknown/expired errors, fractional exact expiry boundaries, interval0's 10 seconds, current-config freshness, no timing/retry policy caps, zero/day/no-rate-floor behavior, command targeting and once-only delivery, all seven types including exit message and capability-gated `set_szlmid`, strict SZLMID validation and once-only delivery across re-registration, unchanged legacy/report response and log shapes, both network states, saved metadata/stat first-seen, complete HTTPS endpoint, fail-closed config, long row cleanup, real wrapper delegation, and token exclusion from logs.
 
 `hbs_dispatch('register'|'beat', array $server, ?float $clock = null)` returns `['status' => HTTP code, 'body' => JSON array]` and supports an injected microsecond-capable test clock. Production `hbs_serve()` uses `microtime(true)`, emits transport headers and JSON. `hbs_cleanup(?int $now = null, bool $delete = false)` is explicit maintenance only. `hbs_validate_config()` validates a supplied configuration without changing disk.
 

@@ -5,7 +5,10 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.isVisible
 import androidx.viewpager2.widget.ViewPager2
+import com.example.c001apk.util.emoji.EmojiPackUpdater
+import com.google.android.material.button.MaterialButton
 import com.example.c001apk.BuildConfig
 import com.example.c001apk.R
 import com.example.c001apk.util.dp
@@ -30,8 +33,12 @@ internal class EmojiPanelBinder(
     private val tabs = ArrayList<List<List<String>>>()
     private val adapter = EmojiPagerAdapter(tabs, onClickEmoji, onCountStart, onCountStop)
     private var recent: List<String> = emptyList()
+    private val emptyState = (pager.parent as View).findViewById<View>(R.id.emojiEmptyState)
+    private val emptyMessage = emptyState.findViewById<TextView>(R.id.emojiEmptyMessage)
+    private val downloadButton = emptyState.findViewById<MaterialButton>(R.id.emojiDownloadNow)
 
     fun bind() {
+        downloadButton.setOnClickListener { EmojiPackUpdater.downloadNow() }
         pager.adapter = adapter
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
@@ -52,6 +59,24 @@ internal class EmojiPanelBinder(
 
     fun refresh() = render()
 
+    /** Only a missing pack shows recovery UI; an empty recent tab is not a missing library. */
+    fun updateDownloadState(state: EmojiPackUpdater.State) {
+        val missing = EmojiPackStore.version() == 0
+        emptyState.isVisible = missing
+        pager.visibility = if (missing) View.INVISIBLE else View.VISIBLE
+        indicator.isVisible = !missing
+        if (!missing) return
+        emptyMessage.text = when (state) {
+            is EmojiPackUpdater.State.Checking -> activity.getString(R.string.emoji_pack_checking)
+            is EmojiPackUpdater.State.Downloading -> activity.getString(R.string.emoji_pack_downloading, state.percent)
+            is EmojiPackUpdater.State.Failed -> activity.getString(R.string.emoji_pack_failed)
+            else -> activity.getString(R.string.emoji_pack_missing_waiting)
+        }
+        val downloading = state is EmojiPackUpdater.State.Downloading
+        downloadButton.isEnabled = !downloading
+        downloadButton.setText(if (downloading) R.string.emoji_pack_downloading_action else R.string.emoji_pack_download_now)
+    }
+
     private fun render() {
         val titles = EmojiPanels.titles()
         tabs.clear()
@@ -61,6 +86,7 @@ internal class EmojiPanelBinder(
         val page = pager.currentItem.coerceIn(0, titles.lastIndex)
         pager.setCurrentItem(page, false)
         select(page)
+        updateDownloadState(EmojiPackUpdater.state.value)
     }
 
     private fun buildIndicator(titles: List<String>) {

@@ -211,6 +211,9 @@ class ArticlePublishActivity : BaseActivity<ActivityArticlePublishBinding>(),
         lifecycleScope.launch {
             EmojiPackStore.state.collect { emojiBinder.refresh() }
         }
+        lifecycleScope.launch {
+            EmojiPackUpdater.state.collect { emojiBinder.updateDownloadState(it) }
+        }
     }
 
     /** @人 / #话题：选择页把结果回填到正文光标处 */

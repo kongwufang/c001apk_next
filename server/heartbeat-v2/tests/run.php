@@ -21,6 +21,7 @@ foreach (array('conf.php', 'stat_lib.php', 'ip_lib.php') as $file) {
     copy(__DIR__ . '/fixtures/' . $file, $fixtureRoot . '/' . $file);
 }
 copy($source . '/heartbeat_session_lib.php', $fixtureRoot . '/heartbeat_session_lib.php');
+copy(dirname($source) . '/report/report_session_lib.php', $fixtureRoot . '/report_session_lib.php');
 foreach (array('heartbeat_registration_endpoint', 'heartbeat_endpoint') as $name) {
     mkdir($fixtureRoot . '/' . $name, 0700);
     copy($source . '/' . $name . '/index.php', $fixtureRoot . '/' . $name . '/index.php');
@@ -296,6 +297,67 @@ try {
     only_command(beat_fixture($r['body']['requestid'], $now + 101), 'offline', 'offline-unique-2');
 
     // Invalid config fails closed instead of silently clamping or enabling an implicit audience.
+    // New command is delivered only after registration explicitly advertises support.
+    // All execution fixtures use exact test audiences, never an all-device command.
+    $setHeaders = fixture_headers('abcd1234abcd1234', str_repeat('4', 32));
+    $setCommand = array('id' => 'set-szlmid-test-1', 'type' => 'set_szlmid', 'szlmid' => 'test-device-id_123',
+        'target' => array('ssaids' => array($setHeaders['HTTP_X_CLIENT_SSAID'])));
+    config_fixture(array('commands' => array($setCommand)));
+    $legacySet = register_fixture($setHeaders, $now + 150);
+    check(!array_key_exists('heartbeat_capabilities', session_fixture($legacySet['body']['requestid'])['meta']), 'legacy metadata unchanged without capability header');
+    check(array_keys($legacySet['body']) === array('code', 'time', 'endpoint', 'requestid', 'interval', 'retry_count', 'retry_interval'), 'legacy registration response unchanged');
+    $legacySetBeat = beat_fixture($legacySet['body']['requestid'], $now + 151,
+        array('HTTP_X_HEARTBEAT_CAPABILITIES' => 'set_szlmid'));
+    expect_status($legacySetBeat, 200, 'legacy registration accepts ordinary heartbeat');
+    check(!isset($legacySetBeat['body']['commands']), 'skinny capability cannot upgrade legacy session');
+    check(!isset(session_fixture($legacySetBeat['body']['requestid'])['delivered'][$setCommand['id']]), 'skipped command not marked delivered');
+    foreach (array('SET_SZLMID', 'set_szlmid_extra', "set_szl\x01mid", str_repeat('x', 4097)) as $invalidCapability) {
+        $unsupported = register_fixture(array_replace($setHeaders, array('HTTP_X_HEARTBEAT_CAPABILITIES' => $invalidCapability)), $now + 152);
+        $unsupportedBeat = beat_fixture($unsupported['body']['requestid'], $now + 153);
+        check(!isset($unsupportedBeat['body']['commands']), 'unsupported capability cannot receive new command');
+    }
+    $setHeaders['HTTP_X_HEARTBEAT_CAPABILITIES'] = 'future_feature, set_szlmid, set_szlmid';
+    $setReg = register_fixture($setHeaders, $now + 154);
+    check(session_fixture($setReg['body']['requestid'])['meta']['heartbeat_capabilities'] === array('set_szlmid'), 'registration stores exact supported capability list');
+    check(array_keys($setReg['body']) === array_keys($legacySet['body']), 'capability adds no response fields');
+    $setBeat = beat_fixture($setReg['body']['requestid'], $now + 155);
+    expect_status($setBeat, 200, 'capable targeted heartbeat');
+    only_command($setBeat, 'set_szlmid', $setCommand['id']);
+    check($setBeat['body']['commands'][0] === array('id' => $setCommand['id'], 'type' => 'set_szlmid', 'szlmid' => $setCommand['szlmid']), 'szlmid payload passes outbound whitelist without audience');
+    check(session_fixture($setBeat['body']['requestid'])['state'] === 'active', 'set_szlmid does not terminate heartbeat');
+    $setAgain = beat_fixture($setBeat['body']['requestid'], $now + 156);
+    check(!isset($setAgain['body']['commands']), 'set command delivered once per identity');
+    $setRereg = register_fixture($setHeaders, $now + 157);
+    $setAfterRereg = beat_fixture($setRereg['body']['requestid'], $now + 158);
+    check(!isset($setAfterRereg['body']['commands']), 'set command dedup survives re-registration');
+    $otherSetHeaders = fixture_headers('abcd1234abcd5678', str_repeat('5', 32));
+    $otherSetHeaders['HTTP_X_HEARTBEAT_CAPABILITIES'] = 'set_szlmid';
+    $otherSet = register_fixture($otherSetHeaders, $now + 159);
+    check(!isset(beat_fixture($otherSet['body']['requestid'], $now + 160)['body']['commands']), 'other capable clients do not receive targeted set command');
+    $lastSetRows = shared_rows();
+    check(!array_key_exists('heartbeat_capabilities', end($lastSetRows)), 'capabilities never add access-log fields');
+    $maxSet = $setCommand; $maxSet['szlmid'] = str_repeat('x', 4096);
+    check(hbs_validate_config(array('commands' => array($maxSet)))['commands'][0]['szlmid'] === $maxSet['szlmid'], '4096 byte szlmid accepted exactly');
+    $allSet = $setCommand; $allSet['target'] = array('all' => true);
+    check(hbs_validate_config(array('commands' => array($allSet)))['commands'][0]['target'] === array('all' => true), 'explicit all target schema allowed without delivery');
+    foreach (array(null, '', 123, array(), str_repeat('x', 4097), ';', 'a;b', ' a', 'a ', 'a b', "a\tb", "a\nb", "a\x00b", "a\x7fb", "a\xc3\xa9b") as $invalidSzlmid) {
+        $invalidSet = $setCommand; $invalidSet['szlmid'] = $invalidSzlmid;
+        config_fixture(array('commands' => array($invalidSet)));
+        expect_status(hbs_dispatch('register', $setHeaders, $now + 161), 503, 'invalid szlmid config fails closed');
+    }
+    $missingSet = $setCommand; unset($missingSet['szlmid']);
+    $noTargetSet = $setCommand; unset($noTargetSet['target']);
+    $emptyTargetSet = $setCommand; $emptyTargetSet['target'] = array();
+    foreach (array($missingSet, $noTargetSet, $emptyTargetSet) as $invalidSet) {
+        config_fixture(array('commands' => array($invalidSet)));
+        expect_status(hbs_dispatch('register', $setHeaders, $now + 162), 503, 'set command needs value and explicit nonempty audience');
+    }
+    foreach (array('register', 'offline', 'refresh_notice', 'check_update', 'broadcast', 'exit') as $otherType) {
+        $unexpectedSet = $setCommand; $unexpectedSet['type'] = $otherType;
+        config_fixture(array('commands' => array($unexpectedSet)));
+        expect_status(hbs_dispatch('register', $setHeaders, $now + 163), 503, 'szlmid field rejected on ' . $otherType);
+    }
+
     foreach (array(
         array('endpoint' => 'http://example.com/'),
         array('endpoint' => '/relative/path'),
@@ -390,6 +452,74 @@ try {
         array('REMOTE_ADDR' => '192.0.2.222', 'HTTP_X_FORWARDED_FOR' => '198.51.100.77, 203.0.113.8')), 200,
         'XFF last-address fallback tolerates origin peer and prefix changes');
     check(hbs_normalize_ip('garbage') === '' && hbs_normalize_ip('') === '', 'invalid addresses cannot form a binding');
+
+    // Independent optional report capability: no default response changes, no heartbeat/IP dependency.
+    $reportClock = 2100000000;
+    config_fixture();
+    $reportHeaders = fixture_headers('0123456789abcdef', str_repeat('7', 32));
+    $noReport = register_fixture($reportHeaders, $reportClock);
+    check(!isset($noReport['body']['session']), 'report session opt-in only');
+    $reportHeaders['HTTP_X_REQUEST_SESSION'] = 'true';
+    $reportReg = register_fixture($reportHeaders, $reportClock + 1);
+    $reportToken = $reportReg['body']['session'];
+    check((bool) preg_match('/^r1\.[a-f0-9]{64}$/D', $reportToken), 'independent random report bearer');
+    check($reportReg['body']['session_expires_at'] === $reportClock + 1 + 86400, 'fixed 24h report expiry');
+    $capReportHeaders = fixture_headers('0123456789abcdee', str_repeat('3', 32));
+    $capReportHeaders['HTTP_X_REQUEST_SESSION'] = 'true';
+    $capReportHeaders['HTTP_X_HEARTBEAT_CAPABILITIES'] = 'set_szlmid';
+    $capReportReg = register_fixture($capReportHeaders, $reportClock + 1);
+    $capReportRows = glob(rps_dir() . '/sessions/*/*.log') ?: array();
+    foreach ($capReportRows as $capReportPath) {
+        check(!array_key_exists('heartbeat_capabilities', rps_read($capReportPath)['meta']), 'heartbeat capability does not alter report snapshot');
+    }
+    $reportBeat = beat_fixture($reportReg['body']['requestid'], $reportClock + 2, array('HTTP_X_REQUEST_SESSION' => 'true'));
+    expect_status($reportBeat, 200, 'opt-in beat');
+    check($reportBeat['body']['session'] !== $reportToken, 'explicit re-request mints new hash-only bearer');
+    $rejected = beat_fixture($reportReg['body']['requestid'], $reportClock + 3, array('HTTP_X_REQUEST_SESSION' => 'true'));
+    expect_status($rejected, 409, 'consumed heartbeat rejected');
+    check(!isset($rejected['body']['session']), 'rejected beat cannot mint session');
+    $reportRequest = array('REQUEST_METHOD' => 'POST', 'HTTP_SESSION' => $reportToken,
+        'HTTP_FUNCTION' => 'szlmid_rotation', 'REMOTE_ADDR' => '198.51.100.99',
+        'HTTP_X_CLIENT_SSAID' => 'spoofed');
+    $payload = '{"event_id":"test-event-1","result":"success","szlmid":"new-id","reason":"startup","nested":{"a":1}}';
+    $touchesBefore = count($GLOBALS['hbs_test_touches']);
+    $accessBefore = array();
+    foreach (glob(DATA_DIR . '/access-*.log') ?: array() as $file) { $accessBefore[$file] = file_get_contents($file); }
+    expect_status(rps_dispatch($reportRequest, $payload, $reportClock + 1000), 200, 'expired heartbeat and changed IP do not expire report');
+    expect_status(rps_dispatch($reportRequest, $payload, $reportClock + 1001), 200, 'idempotent retry');
+    $events = glob(rps_dir() . '/events/*/*.log') ?: array();
+    check(count($events) === 1, 'event ID records only once');
+    $event = rps_read($events[0]);
+    check($event['meta']['ssaid'] === '0123456789abcdef' && $event['meta']['uid'] === str_repeat('7', 32), 'immutable registered device identity');
+    check($event['ip'] === '198.51.100.99' && $event['function'] === 'szlmid_rotation' && $event['payload']['nested']['a'] === 1, 'payload IP and function recorded');
+    check(count($GLOBALS['hbs_test_touches']) === $touchesBefore, 'report does not touch statistics');
+    foreach ($accessBefore as $file => $text) { check(file_get_contents($file) === $text, 'report does not append shared access'); }
+    $newReportReg = register_fixture($reportHeaders, $reportClock + 1002);
+    expect_status(rps_dispatch($reportRequest, $payload, $reportClock + 1003), 200, 're-registration does not revoke old report bearer');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_SESSION' => $newReportReg['body']['session'])), $payload, $reportClock + 1004), 200, 'retry with refreshed bearer');
+    check(count(glob(rps_dir() . '/events/*/*.log') ?: array()) === 1, 'dedup survives bearer refresh');
+    expect_status(rps_dispatch($reportRequest, $payload, $reportClock + 86401), 401, 'exact expiry boundary');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_SESSION' => 'bad')), '', $reportClock + 10), 401, 'invalid report bearer');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_SESSION' => '')), '', $reportClock + 10), 400, 'missing session header');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_FUNCTION' => '../x')), '', $reportClock + 10), 400, 'invalid function');
+    foreach (array('[]', 'null', '1', '{broken') as $raw) {
+        expect_status(rps_dispatch($reportRequest, $raw, $reportClock + 10), 400, 'non-object or malformed JSON rejected');
+    }
+    expect_status(rps_dispatch($reportRequest, str_repeat('x', 65537), $reportClock + 10), 413, 'bounded body');
+    $boundary = '{"x":"' . str_repeat('x', 65528) . '"}';
+    check(strlen($boundary) === 65536, 'boundary fixture');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('HTTP_FUNCTION' => 'future_function')), $boundary, $reportClock + 10), 200, '64KiB exact allowed');
+    foreach (array('{"result":"success","szlmid":""}', '{"result":"failure","szlmid":"old-id"}', '{"result":"discarded","szlmid":"old-id"}', '{"result":"other"}') as $raw) {
+        expect_status(rps_dispatch($reportRequest, $raw, $reportClock + 10), 400, 'invalid rotation outcome rejected');
+    }
+    expect_status(rps_dispatch($reportRequest, '{"result":"failure","szlmid":null}', $reportClock + 10), 200, 'failure without retained ID accepted');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('REQUEST_METHOD' => 'GET')), '', $reportClock + 10), 200, 'GET report allowed');
+    expect_status(rps_dispatch($reportRequest, '', $reportClock + 10), 200, 'POST body optional');
+    expect_status(rps_dispatch(array_replace($reportRequest, array('REQUEST_METHOD' => 'PUT')), '', $reportClock + 10), 405, 'report method restricted');
+    foreach (array_merge(glob(rps_dir() . '/sessions/*/*.log') ?: array(), glob(rps_dir() . '/events/*/*.log') ?: array()) as $file) {
+        $text = file_get_contents($file);
+        check(strpos($text, $reportToken) === false && strpos($text, 'v2.') === false, 'no raw bearer persisted');
+    }
 
     // The actual wrappers use only the fixture root. CLI cannot inspect HTTP headers, but cookie stripping is executed.
     $_SERVER = array('REQUEST_METHOD' => 'GET', 'HTTP_REQUESTID' => 'bad-token');

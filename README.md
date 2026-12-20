@@ -3,14 +3,14 @@
 所属fake coolapk下的项目
 一位17岁高中生的业余项目
 
-我的宗旨是：更激进的功能更新，更强的兼容性，更小的安装包和运行占用，以及功能完善度在社区保持领先
-
 [![装机量](https://img.shields.io/endpoint?url=https%3A%2F%2Fservice.houlangs.cn%2Fc001apk%2Fstats.php%3Fformat%3Djson%26metric%3Dinstalls%26v%3D20261025d)](https://service.houlangs.cn/c001apk/stats.php) [![24小时活跃](https://img.shields.io/endpoint?url=https%3A%2F%2Fservice.houlangs.cn%2Fc001apk%2Fstats.php%3Fformat%3Djson%26metric%3Dactive24%26v%3D20261025d)](https://service.houlangs.cn/c001apk/stats.php) [![今日新增](https://img.shields.io/endpoint?url=https%3A%2F%2Fservice.houlangs.cn%2Fc001apk%2Fstats.php%3Fformat%3Djson%26metric%3Dnew%26v%3D20261025d)](https://service.houlangs.cn/c001apk/stats.php) [![7天内活跃](https://img.shields.io/endpoint?url=https%3A%2F%2Fservice.houlangs.cn%2Fc001apk%2Fstats.php%3Fformat%3Djson%26metric%3Dactive7%26v%3D20261025d)](https://service.houlangs.cn/c001apk/stats.php)<br>
 [![30天内活跃](https://img.shields.io/endpoint?url=https%3A%2F%2Fservice.houlangs.cn%2Fc001apk%2Fstats.php%3Fformat%3Djson%26metric%3Dactive30%26v%3D20261025d)](https://service.houlangs.cn/c001apk/stats.php) [![7天内新增](https://img.shields.io/endpoint?url=https%3A%2F%2Fservice.houlangs.cn%2Fc001apk%2Fstats.php%3Fformat%3Djson%26metric%3Dnew7%26v%3D20261025d)](https://service.houlangs.cn/c001apk/stats.php) [![所有用户24h活跃时长](https://img.shields.io/endpoint?url=https%3A%2F%2Fservice.houlangs.cn%2Fc001apk%2Fstats.php%3Fformat%3Djson%26metric%3Dplaytime%26v%3D20261025d)](https://service.houlangs.cn/c001apk/stats.php) [![活跃分支数](https://img.shields.io/endpoint?url=https%3A%2F%2Fservice.houlangs.cn%2Fc001apk%2Fstats.php%3Fformat%3Djson%26metric%3Dbranches%26v%3D20261025d)](https://service.houlangs.cn/c001apk/stats.php)
 
 ## 致谢
 
 - [**People-11**](https://github.com/People-11) —— 取号算法（对 `libdu.so` 的逆向分析）参考了他的研究成果，感谢他的分享
+
+- 感谢 [**xx572959496**](https://github.com/xx572959496) 提供的 [**PR #28**](https://github.com/kongwufang/c001apk_next/pull/28)，修复了页面顶栏与状态栏背景色不一致，以及个人主页封面展开、收起时的顶栏和状态栏图标配色问题。
 
 ## 下载 / 更新
 

@@ -83,6 +83,7 @@ object ImageUtil {
         view: ImageView,
         url: String?,
         isCover: Boolean = false,
+        coverOverlayColor: Int? = null,
         onFail: (() -> Unit)? = null,
     ) {
         if (!url.isNullOrEmpty()) {
@@ -100,7 +101,7 @@ object ImageUtil {
                 }
                 .load(model).apply {
                     if (isCover) {
-                        transform(ColorFilterTransformation(Color.parseColor("#8A000000")))
+                        transform(ColorFilterTransformation(coverOverlayColor ?: Color.parseColor("#8A000000")))
                     } else if (ResourceUtils.isNightMode(view.context.resources.configuration)
                         && PrefManager.isColorFilter
                     ) {
