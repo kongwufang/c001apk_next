@@ -12,6 +12,7 @@ import org.junit.Test
 
 class LocalDuidProtocolTest {
     private val ssaid = "0123456789abcdef"
+    private val userRandomId = "1234567890abcdef1234567890abcdef"
     private val fixtureId = "DU" + "a".repeat(34)
 
     private fun fixture(name: String) = requireNotNull(javaClass.getResourceAsStream("/szlm/$name"))
@@ -20,10 +21,10 @@ class LocalDuidProtocolTest {
     @Test fun matchesIndependentPythonFingerprintAndWirePayload() {
         // Fixed oracle generated with Python hmac + the upstream getduid.py dump_json/encode_body.
         val expected = JsonParser.parseString(fixture("fingerprint.json").toString(Charsets.UTF_8)).asJsonObject
-        val actual = LocalDuidProtocol.fingerprint(ssaid)
+        val actual = LocalDuidProtocol.fingerprint(ssaid, userRandomId)
         expected.entrySet().forEach { (key, value) -> assertEquals(key, value.asString, actual[key]) }
         val template = File("src/main/res/raw/szlm_template.json").readText(Charsets.UTF_8)
-        val body = LocalDuidProtocol.encode(LocalDuidProtocol.payload(template, ssaid))
+        val body = LocalDuidProtocol.encode(LocalDuidProtocol.payload(template, ssaid, userRandomId))
         val inflated = InflaterInputStream(xor(body).inputStream()).use { it.readBytes() }
         assertArrayEquals(fixture("payload.json"), inflated)
         val json = JsonParser.parseString(inflated.toString(Charsets.UTF_8)).asJsonObject
@@ -33,10 +34,10 @@ class LocalDuidProtocolTest {
     }
 
     @Test fun stableForSameSsaidAndAllSixFieldsChangeForAnotherSsaid() {
-        val first = LocalDuidProtocol.fingerprint(ssaid)
-        assertEquals(first, LocalDuidProtocol.fingerprint(" 0123456789ABCDEF "))
-        assertEquals(first, LocalDuidProtocol.fingerprint(ssaid))
-        val other = LocalDuidProtocol.fingerprint("fedcba9876543210")
+        val first = LocalDuidProtocol.fingerprint(ssaid, userRandomId)
+        assertEquals(first, LocalDuidProtocol.fingerprint(" 0123456789ABCDEF ", " 1234567890ABCDEF1234567890ABCDEF "))
+        assertEquals(first, LocalDuidProtocol.fingerprint(ssaid, userRandomId))
+        val other = LocalDuidProtocol.fingerprint("fedcba9876543210", userRandomId)
         first.keys.forEach { assertNotEquals(it, first[it], other[it]) }
         assertTrue(first.getValue("sfOo").matches(Regex("[A-F0-9]{7}")))
         assertTrue(first.getValue("2cO").matches(Regex("[0-9]{10}\\.[0-9]{9}")))
@@ -45,8 +46,19 @@ class LocalDuidProtocolTest {
     @Test fun refusesMissingSharedAndMalformedSsaid() {
         listOf("", "null", "0", "0000000000000000", "9774d56d682e549c", "not-a-device-id!")
             .forEach { invalid ->
-                assertThrows(IllegalArgumentException::class.java) { LocalDuidProtocol.fingerprint(invalid) }
+                assertThrows(IllegalArgumentException::class.java) { LocalDuidProtocol.fingerprint(invalid, userRandomId) }
             }
+    }
+
+    @Test fun installationIdChangesAllDerivedFieldsWithoutChangingSsaid() {
+        val first = LocalDuidProtocol.fingerprint(ssaid, userRandomId)
+        val other = LocalDuidProtocol.fingerprint(ssaid, "abcdef0123456789abcdef0123456789")
+        first.keys.forEach { assertNotEquals(it, first[it], other[it]) }
+        listOf("", "0".repeat(32), "a".repeat(31), "g".repeat(32), "a|b").forEach { invalid ->
+            assertThrows(IllegalArgumentException::class.java) {
+                LocalDuidProtocol.fingerprint(ssaid, invalid)
+            }
+        }
     }
 
     @Test fun acceptsBothPythonResponseForms() {

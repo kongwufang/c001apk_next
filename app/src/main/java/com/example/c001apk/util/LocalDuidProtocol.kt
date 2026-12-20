@@ -14,7 +14,8 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Wire format adapted from kongwufang/szlm_res (MIT; see assets/third_party).
  * The local derivation namespace is public and independent of the former server's private seed.
- * Only the app-scoped SSAID is used as identity input; model, time and user settings cannot change it.
+ * SSAID and the persisted X-App-userrandomid installation ID form the identity input.
+ * Model, time and user settings cannot change it; clearing installation data can.
  */
 internal object LocalDuidProtocol {
     const val URL = "https://auni.telecome.cn/a/mdna/report?v=8.7&t=m" +
@@ -26,11 +27,15 @@ internal object LocalDuidProtocol {
         "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
     private val gson = GsonBuilder().disableHtmlEscaping().create()
 
-    fun fingerprint(rawSsaid: String): Map<String, String> {
+    fun fingerprint(rawSsaid: String, rawUserRandomId: String): Map<String, String> {
         val ssaid = rawSsaid.trim().lowercase(Locale.ROOT)
         require(ssaid.matches(Regex("[0-9a-f]{16}")) && ssaid.any { it != '0' } &&
             ssaid != "9774d56d682e549c") { "应用 SSAID 不可用" }
-        val base = hmac("c001apk-local-duid-v1".toByteArray(), "ssaid|$ssaid")
+        val userRandomId = rawUserRandomId.trim().lowercase(Locale.ROOT)
+        require(userRandomId.matches(Regex("[0-9a-f]{32}")) && userRandomId.any { it != '0' }) {
+            "应用安装标识不可用"
+        }
+        val base = hmac("c001apk-local-duid-v2".toByteArray(), "ssaid|$ssaid|userrandomid|$userRandomId")
         fun stream(label: String, count: Int): ByteArray {
             val output = ByteArrayOutputStream()
             var index = 0
@@ -54,9 +59,9 @@ internal object LocalDuidProtocol {
         )
     }
 
-    fun payload(template: String, ssaid: String): JsonObject =
+    fun payload(template: String, ssaid: String, userRandomId: String): JsonObject =
         JsonParser.parseString(template).asJsonObject.apply {
-            fingerprint(ssaid).forEach { (name, value) -> addProperty(name, value) }
+            fingerprint(ssaid, userRandomId).forEach { (name, value) -> addProperty(name, value) }
         }
 
     fun encode(payload: JsonObject): ByteArray {
