@@ -1,19 +1,19 @@
 {
-  "versionName": "V1.0.15",
-  "versionCode": 10015,
-  "changelog": "V1.0.15 · 正式版\n\n【动态图片】\n- 发布动态时可选择九宫格或大封面。大封面详情支持左右翻页，每张图单独显示 HDR、GIF、实况、长图等角标。\n- 修复切换动态后实况图串页的问题。全屏翻页时，实况图会在当前页就绪后自动播放；列表内播放画面跟随图片裁剪和圆角。\n\n【返回与链接】\n- 修复部分设备使用预测返回手势时，页面栈为空导致的崩溃。\n- 产品配置对比和参数页改用应用内浏览器打开。\n\n【联网与通知】\n- 调整在线统计：注册后使用轮换的请求标识发送心跳，网络 IP 变化时重新注册。\n- 支持服务端通知客户端刷新公告、检查更新或显示广播。收到退出通知时会关闭应用主页面，保留通知供查看。",
+  "versionName": "V1.0.16",
+  "versionCode": 10016,
+  "changelog": "V1.0.16 · 正式版\n\n【界面与实况图片】\n- 修复多处顶栏与状态栏背景色不一致，以及个人主页顶栏颜色问题。\n- 全屏查看实况图片时，视频画面跟随图片的缩放、双击和拖动手势同步变化。\n\n【表情下载】\n- 没有本地表情库时，表情面板会显示下载状态；等待 Wi-Fi 时可以选择一次性立即下载。\n- 正式 APK 和表情包的高速下载切换到新的公开存储域名。\n\n【数字联盟 ID 与联网】\n- 安装随机 ID 加入原生取号的设备派生种子，已有 ID 保留到下一次成功刷新。\n- 增加 ID 刷新结果的独立上报和服务端定向下发 ID，避免后台刷新覆盖新配置。\n\n【致谢】\n- 感谢 xx572959496 在 PR #28 中贡献的界面修复。",
   "download": [
     {
       "name": "高速下载",
-      "url": "https://cdn1.houlangs.cn/c001apk/antoupdate/V1.0.15/c001apk_next-V1.0.15-release.10015.apk"
+      "url": "https://oss-rains.service.houlangs.cn/c001apk/antoupdate/V1.0.16/c001apk_next-V1.0.16-release.10016.apk"
     },
     {
       "name": "线路一（GitHub 直链）",
-      "url": "https://github.com/kongwufang/c001apk_next/releases/download/V1.0.15/c001apk_next-V1.0.15-release.10015.apk"
+      "url": "https://github.com/kongwufang/c001apk_next/releases/download/V1.0.16/c001apk_next-V1.0.16-release.10016.apk"
     },
     {
       "name": "线路二（发行版页面）",
-      "url": "https://github.com/kongwufang/c001apk_next/releases/tag/V1.0.15"
+      "url": "https://github.com/kongwufang/c001apk_next/releases/tag/V1.0.16"
     }
   ]
 }
