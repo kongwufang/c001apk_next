@@ -28,7 +28,7 @@ class HeartbeatSzlmIdCommandTest {
         val command = HeartbeatCommand("replace-1", HeartbeatCommandType.SET_SZLMID, szlmid = next)
         assertTrue(HeartbeatSzlmIdCommand.apply(command))
         assertEquals(next, PrefManager.SZLMID)
-        assertTrue(PrefManager.xAppDevice.startsWith(next))
+        assertEquals(next, DeviceCode.decode(PrefManager.xAppDevice).substringBefore(';'))
         assertTrue(PrefManager.szlmIdConfigured)
         assertTrue(PrefManager.szlmIdLastObtainedAt > oldTime)
         assertEquals(generation, PrefManager.messageAccountGeneration)
