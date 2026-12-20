@@ -10,6 +10,8 @@
 
 - [**People-11**](https://github.com/People-11) —— 取号算法（对 `libdu.so` 的逆向分析）参考了他的研究成果，感谢他的分享
 
+- 感谢 [**xx572959496**](https://github.com/xx572959496) 提供的 [**PR #28**](https://github.com/kongwufang/c001apk_next/pull/28)，修复了页面顶栏与状态栏背景色不一致，以及个人主页封面展开、收起时的顶栏和状态栏图标配色问题。
+
 ## 下载 / 更新
 
 最新正式版：**[release-latest](https://github.com/kongwufang/c001apk_next/releases/tag/release-latest)**（正式版与测试版共用同一 versionCode，可互相覆盖安装）

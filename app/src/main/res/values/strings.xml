@@ -358,6 +358,7 @@
     <string name="report_login_required">请登录酷安账号后举报</string>
     <!-- 关于页「致谢」栏（2026-11-01）-->
     <string name="about_thanks">致谢</string>
+    <string name="about_thanks_pr28">感谢提供 PR #28，修复顶栏与状态栏背景色不一致，以及个人主页展开、收起时的图标配色问题</string>
     <string name="about_role_thanks">取号算法（libdu.so 逆向研究）</string>
 
     <!-- 侧栏卡片（2026-11-01）-->

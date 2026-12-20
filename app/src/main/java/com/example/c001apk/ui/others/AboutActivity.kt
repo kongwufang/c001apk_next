@@ -218,6 +218,16 @@ class AboutActivity : BaseActivity<ActivityAboutBinding>() {
             getString(R.string.about_role_thanks), "https://github.com/People-11"
         )
 
+        addDivider(binding.groupThanks)
+        addEntry(
+            binding.groupThanks, R.drawable.cont_xx572959496, "xx572959496",
+            getString(R.string.about_thanks_pr28),
+            "https://github.com/kongwufang/c001apk_next/pull/28",
+        ).subtitle.apply {
+            maxLines = Int.MAX_VALUE
+            ellipsize = null
+        }
+
         // 维护者就我一个人；GitHub 资料里写的 bio 拉到之后，补在这条下面当一行小字
         val me = addEntry(
             binding.groupMaintainer, R.drawable.cont_kongwufang, maintainerUser,
