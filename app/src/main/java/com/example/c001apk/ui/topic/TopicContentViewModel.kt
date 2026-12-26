@@ -39,7 +39,10 @@ class TopicContentViewModel @AssistedInject constructor(
     }
 
     override fun onRatingSortClick(url: String, label: String) {
-        this.url = url
+        // 排序项的 URL 只带排序参数，服务端会不再下发首屏的「我的打分 + 排序规则」。
+        // 这两个卡片是点评页的固定入口，切排序时把对应开关补回内层 url。
+        this.url = if (URLDecoder.decode(url, "UTF-8").contains("withRatingSortCard=1")) url
+        else url + "%26withRatingCard%3D1%26withRatingSortCard%3D1"
         this.title = label
         dataList.value = emptyList()
         footerState.value = FooterState.LoadingDone
