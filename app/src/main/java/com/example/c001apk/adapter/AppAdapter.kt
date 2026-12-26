@@ -171,8 +171,9 @@ class AppAdapter(
             bindMessageMore(data)
             // 视频槽：非视频动态（以及视频动态拿不到可播地址）内部会自己整块隐藏
             binding.videoPart.bind(data)
-            // 附加信息槽：二手 / 商品清单的跳转交给 ItemListener（自己只认链接，不认页面）
-            binding.extraPart.bind(data)
+            // 点评走官方 FeedRatingV4 的独立布局；附加信息槽只保留二手 / 商品清单。
+            binding.ratingPost.bind(com.example.c001apk.util.RatingPost.from(data), detailed = false)
+            binding.extraPart.bind(data, showRating = false)
         }
 
         /**

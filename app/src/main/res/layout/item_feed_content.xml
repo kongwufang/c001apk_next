@@ -155,8 +155,18 @@
             app:layout_constraintEnd_toStartOf="@id/follow"
             app:layout_constraintTop_toTopOf="@id/device" />
 
-        <TextView
-            android:id="@+id/messageTitle"
+            <com.example.c001apk.view.RatingPostView
+                android:id="@+id/ratingPost"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:visibility="gone"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/avatar" />
+
+            <TextView
+                android:id="@+id/messageTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
@@ -166,7 +176,7 @@
             android:textStyle="bold"
             android:visibility="@{data.messageTitle == null || data.messageTitle.isEmpty ? View.GONE : View.VISIBLE}"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/avatar" />
+            app:layout_constraintTop_toBottomOf="@id/ratingPost" />
 
         <com.example.c001apk.view.LinkTextView
             android:id="@+id/message"

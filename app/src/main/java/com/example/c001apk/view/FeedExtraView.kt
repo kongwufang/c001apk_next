@@ -64,10 +64,14 @@ class FeedExtraView @JvmOverloads constructor(
         buildGoods()
     }
 
-    fun bind(data: HomeFeedResponse.Data?) = bind(data?.let { FeedExtra.from(it) })
+    /** Rating is now rendered by the dedicated official-style RatingPostView. */
+    fun bind(data: HomeFeedResponse.Data?, showRating: Boolean = true) {
+        val extra = FeedExtra.from(data)
+        bind(if (showRating) extra else extra?.copy(rating = null))
+    }
 
     fun bind(extra: FeedExtra?) {
-        if (extra == null) {
+        if (extra == null || extra.isEmpty) {
             visibility = View.GONE
             return
         }

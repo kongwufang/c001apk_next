@@ -12,6 +12,8 @@ import com.example.c001apk.adapter.setGridView
 import com.bumptech.glide.Glide
 import com.example.c001apk.ui.publish.FeedPhotoMode
 import com.example.c001apk.util.LivePhotoInline
+import com.example.c001apk.util.FeedExtra
+import com.example.c001apk.util.RatingPost
 import com.example.c001apk.constant.Constants
 import com.example.c001apk.databinding.ItemFeedArticleActionBinding
 import com.example.c001apk.databinding.ItemFeedArticleHeaderBinding
@@ -101,8 +103,16 @@ class FeedDataAdapter(
             binding.extraPart.onOpen = { url, title ->
                 listener.onOpenLink(binding.root, url, title)
             }
-            binding.extraPart.bind(data)
             binding.executePendingBindings()
+            val rating = RatingPost.from(data)
+            binding.ratingPost.bind(rating, detailed = true)
+            binding.extraPart.bind(data, showRating = false)
+            if (rating != null) {
+                // 官方的点评详情把评分卡、分块正文放在标题/正文的位置，原来的通用正文不重复显示。
+                binding.messageTitle.visibility = View.GONE
+                binding.message.visibility = View.GONE
+                binding.messageMore.visibility = View.GONE
+            }
             // Do not bind the grid first: hidden grid pages would still load/play LivePhotos.
             if (binding.videoPart.visibility == View.VISIBLE) {
                 clearGrid()

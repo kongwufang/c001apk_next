@@ -566,6 +566,22 @@ class DataListAdapter : JsonDeserializer<List<HomeFeedResponse.Data>?> {
     }
 }
 
+/** 单对象详情与列表的 Data 共用同一份 raw 语义，避免详情只能看模型子集。 */
+class DataObjectAdapter : JsonDeserializer<HomeFeedResponse.Data?> {
+    private val plain = com.example.c001apk.logic.network.LenientGson.gson
+
+    override fun deserialize(
+        json: JsonElement,
+        typeOfT: Type,
+        context: JsonDeserializationContext
+    ): HomeFeedResponse.Data? {
+        if (!json.isJsonObject) return null
+        return plain.fromJson(json, HomeFeedResponse.Data::class.java)?.also {
+            it.raw = json.asJsonObject
+        }
+    }
+}
+
 /**
  * 解析卡片的 `entities` 时，把每个实体的原始 JSON 存进 `Entities.raw`。
  *
@@ -594,4 +610,3 @@ class EntitiesListAdapter : JsonDeserializer<MutableList<HomeFeedResponse.Entiti
         return list
     }
 }
-
