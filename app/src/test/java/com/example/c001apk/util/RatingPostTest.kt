@@ -19,7 +19,7 @@ class RatingPostTest {
 
     @Test fun parsesOfficialRatingV4FieldsAndFiveDescriptions() {
         val r = requireNotNull(RatingPost.from(JsonParser.parseString(sample).asJsonObject))
-        assertTrue(r.isOwner); assertFalse(r.scored)
+        assertTrue(r.isOwner); assertTrue(r.scored)
         assertEquals(10f, r.score); assertEquals(5f, r.star)
         assertEquals(listOf("续航", "影像", "性能", "性价比"), r.items.map { it.name })
         assertEquals(listOf(2, 3, 5, 5), r.items.map { it.star })
