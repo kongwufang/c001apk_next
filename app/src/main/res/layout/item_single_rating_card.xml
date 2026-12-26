@@ -47,7 +47,7 @@
                 android:layout_height="wrap_content"
                 android:isIndicator="true"
                 android:numStars="5"
-                android:progressBackgroundTint="?attr/colorOutlineVariant"
+                android:progressBackgroundTint="?attr/colorOnSurfaceVariant"
                 android:progressTint="?attr/colorPrimary"
                 android:rating="@{data.ratingStar ?? 0f}"
                 android:secondaryProgressTint="?attr/colorPrimary"

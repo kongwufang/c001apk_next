@@ -143,6 +143,8 @@ class GameCardAdapter(
         fun bind(data: HomeFeedResponse.Entities) {
             binding.setVariable(BR.data, data)
             binding.setVariable(BR.listener, listener)
+            // XML also declares onClick; execute binding first so our rating-sort branch is not overwritten.
+            binding.executePendingBindings()
             binding.button.setOnClickListener { view ->
                 if (data.url.startsWith("c001apk://search-sort/")) listener.onSearchSort(data.url.substringAfterLast('/'))
                 else if (URLDecoder.decode(data.url, "UTF-8").let {
@@ -151,7 +153,6 @@ class GameCardAdapter(
                     listener.onRatingSortClick(data.url, data.title)
                 else listener.onOpenLink(view, data.url, data.title)
             }
-            binding.executePendingBindings()
         }
     }
 
