@@ -45,6 +45,7 @@ import com.example.c001apk.databinding.ItemSearchApkBinding
 import com.example.c001apk.databinding.ItemSearchResultCardBinding
 import com.example.c001apk.databinding.ItemSearchTopicBinding
 import com.example.c001apk.databinding.ItemSearchUserBinding
+import com.example.c001apk.databinding.ItemSingleRatingCardBinding
 import com.example.c001apk.logic.model.HomeFeedResponse
 import com.example.c001apk.logic.model.Like
 import com.example.c001apk.util.DateUtils
@@ -57,6 +58,7 @@ import com.google.android.material.color.MaterialColors
 
 private const val TYPE_SEARCH_SORT = 28
 private const val TYPE_SEARCH_RESULT_CARD = 29
+private const val TYPE_SINGLE_RATING = 30
 
 class AppAdapter(
     rawListener: ItemListener
@@ -250,6 +252,18 @@ class AppAdapter(
                 })
                 binding.viewPager.setCurrentItem(1, false)
             }
+        }
+    }
+
+    /** 产品「点评」tab 首张「我的打分」入口（官方 item_single_rating）。 */
+    class SingleRatingViewHolder(
+        val binding: ItemSingleRatingCardBinding,
+        val listener: ItemListener
+    ) : BaseViewHolder<ViewDataBinding>(binding) {
+        override fun bind(data: HomeFeedResponse.Data) {
+            binding.setVariable(BR.data, data)
+            binding.setVariable(BR.listener, listener)
+            binding.executePendingBindings()
         }
     }
 
@@ -943,6 +957,13 @@ class AppAdapter(
                 )
             }
 
+            TYPE_SINGLE_RATING -> {
+                SingleRatingViewHolder(
+                    ItemSingleRatingCardBinding.inflate(LayoutInflater.from(parent.context), parent, false),
+                    listener
+                )
+            }
+
             3 -> {
                 ImageTextScrollCardViewHolder(
                     ItemHomeImageTextScrollCardBinding.inflate(
@@ -1235,6 +1256,7 @@ class AppAdapter(
         if (item.entityId == "c001apk-search-sort") return TYPE_SEARCH_SORT
         if (item.entityTemplate == "listCard" &&
             item.url in setOf("tab://product", "tab://feedTopic")) return TYPE_SEARCH_RESULT_CARD
+        if (item.entityType == "singleRatingCard") return TYPE_SINGLE_RATING
 
         // 版本历史（/v6/apk/downloadVersionList）的条目没有 entityType / entityId，只有 version* 字段。
         // entityType 虽然声明为非空 String，但 Gson 遇到缺失字段会塞 null，

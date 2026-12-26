@@ -270,11 +270,17 @@ class TopicFragment : BasePagerFragment() {
         // 「参数」tab 走原生 dataList（productConfigList / listCard），
         // 版本配置行来自 product/detail 的 configRows，随 Fragment 传入
         val isParamsTab = bean?.pageName == "main" || bean?.title == "参数"
+        val isRatingTab = bean?.pageName == "rating"
         return TopicContentFragment.newInstance(
             url,
             bean?.title.orEmpty(),
             if (isParamsTab && viewModel.type == "product")
                 ArrayList(viewModel.configRows.orEmpty())
+            else null,
+            ratingTargetTitle = if (isRatingTab && viewModel.type == "product") viewModel.title else null,
+            ratingTargetId = if (isRatingTab && viewModel.type == "product") viewModel.id else null,
+            ratingItems = if (isRatingTab && viewModel.type == "product")
+                ArrayList(viewModel.ratingItemInfo.orEmpty())
             else null,
         )
     }

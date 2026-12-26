@@ -25,6 +25,10 @@ import org.jsoup.select.Elements
 interface ItemListener {
     fun onSearchSort(value: String) {}
     fun onSearchTab(value: String) {}
+    /** 产品「点评」tab 的「我的打分」入口；由对应页面把产品上下文带进点评发布页。 */
+    fun onSingleRatingCardClick(view: View, data: HomeFeedResponse.Data?) {}
+    /** 官方评分排序卡（机主/最新/好评/差评/热度）；直接在当前点评 tab 刷新，不另开页面。 */
+    fun onRatingSortClick(url: String?, label: String?) {}
     val showAuthorFollow: Boolean get() = true
     fun onFollowUser(uid: String, followAuthor: Int) {}
 

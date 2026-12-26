@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import java.net.URLDecoder
 import com.example.c001apk.BR
 import com.example.c001apk.databinding.ItemHomeGameCommentItemBinding
 import com.example.c001apk.databinding.ItemHomeGameSortItemBinding
@@ -144,6 +145,10 @@ class GameCardAdapter(
             binding.setVariable(BR.listener, listener)
             binding.button.setOnClickListener { view ->
                 if (data.url.startsWith("c001apk://search-sort/")) listener.onSearchSort(data.url.substringAfterLast('/'))
+                else if (URLDecoder.decode(data.url, "UTF-8").let {
+                        it.contains("type=rating") && it.contains("/product/feedList")
+                    })
+                    listener.onRatingSortClick(data.url, data.title)
                 else listener.onOpenLink(view, data.url, data.title)
             }
             binding.executePendingBindings()

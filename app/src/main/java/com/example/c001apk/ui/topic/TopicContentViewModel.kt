@@ -1,5 +1,6 @@
 package com.example.c001apk.ui.topic
 
+import android.view.View
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import com.example.c001apk.util.ApiError
+import java.net.URLDecoder
 
 class TopicContentViewModel @AssistedInject constructor(
     @Assisted("url") var url: String,
@@ -28,6 +30,21 @@ class TopicContentViewModel @AssistedInject constructor(
     historyRepo: HistoryFavoriteRepo,
     networkRepo: NetworkRepo
 ) : BaseAppViewModel(blackListRepo, historyRepo, networkRepo) {
+
+    /** Fragment 注入「我的打分」发布入口（产品标题/评分项属于产品页，不在列表接口里）。 */
+    var singleRatingAction: (() -> Unit)? = null
+
+    override fun onSingleRatingCardClick(view: View, data: HomeFeedResponse.Data) {
+        singleRatingAction?.invoke()
+    }
+
+    override fun onRatingSortClick(url: String, label: String) {
+        this.url = url
+        this.title = label
+        dataList.value = emptyList()
+        footerState.value = FooterState.LoadingDone
+        loadingState.value = LoadingState.Loading
+    }
 
     // 产品页「参数」tab：由 Fragment 从 product/detail 的 configRows 传入，
     // 合并进 dataList 下发的 productConfigList 卡片（服务端下发的这张卡片 entities 恒为空）
@@ -56,6 +73,7 @@ class TopicContentViewModel @AssistedInject constructor(
 
     override fun fetchData() {
         viewModelScope.launch(Dispatchers.IO) {
+            val isRatingList = URLDecoder.decode(url, "UTF-8").contains("type=rating")
             networkRepo.getDataList(url, title, "", lastItem, page)
                 .onStart {
                     if (isLoadMore) {
@@ -81,17 +99,19 @@ class TopicContentViewModel @AssistedInject constructor(
                                 dataListList.clear()
                             if (isRefreshing || isLoadMore) {
                                 data.data.forEach {
+                                    val isRatingAux = isRatingList &&
+                                        (it.entityType == "singleRatingCard" ||
+                                            it.entityTemplate == "sortSelectCard")
                                     // 「card」类型也要放行：产品页「参数」tab 的
                                     // productConfigList/listCard 都是 card，过滤掉会整页空白
-                                    if (it.entityType in listOf(
+                                    if (isRatingAux || (it.entityType in listOf(
                                             "feed", "topic", "product", "user", "card"
                                         ) && it.entityTemplate != "sortSelectCard"
-                                    )
-                                        if (!blackListRepo.checkUid(it.userInfo?.uid.toString())
+                                        && !blackListRepo.checkUid(it.userInfo?.uid.toString())
                                             && !blackListRepo.checkTopic(
                                                 it.tags + it.ttitle + it.relationRows?.getOrNull(0)?.title
                                             )
-                                        )
+                                        ))
                                             dataListList.add(
                                                 // 参数 tab：把本地 configRows 合并进版本配置卡片
                                                 if (it.entityTemplate == "productConfigList"

@@ -59,11 +59,19 @@ abstract class BaseAppViewModel(
 
     open fun onSearchSort(value: String) {}
     open fun onSearchTab(value: String) {}
+    open fun onSingleRatingCardClick(view: View, data: HomeFeedResponse.Data) {}
+    open fun onRatingSortClick(url: String, label: String) {}
 
     inner class ItemClickListener : ItemListener {
 
         override fun onSearchSort(value: String) { this@BaseAppViewModel.onSearchSort(value) }
         override fun onSearchTab(value: String) { this@BaseAppViewModel.onSearchTab(value) }
+        override fun onSingleRatingCardClick(view: View, data: HomeFeedResponse.Data?) {
+            if (data != null) this@BaseAppViewModel.onSingleRatingCardClick(view, data)
+        }
+        override fun onRatingSortClick(url: String?, label: String?) {
+            if (url != null) this@BaseAppViewModel.onRatingSortClick(url, label.orEmpty())
+        }
 
         override fun onShowCollection(id: String, title: String) {
             showCollection(id, title)

@@ -1,6 +1,7 @@
 package com.example.c001apk.ui.topic
 
 import android.os.Bundle
+import android.content.Intent
 import android.widget.Toast
 import androidx.fragment.app.viewModels
 import androidx.recyclerview.widget.ConcatAdapter
@@ -9,6 +10,9 @@ import com.example.c001apk.adapter.LoadingState
 import com.example.c001apk.adapter.ProductSortHeaderAdapter
 import com.example.c001apk.logic.model.HomeFeedResponse
 import com.example.c001apk.ui.base.BaseAppFragment
+import com.example.c001apk.ui.feed.reply.ReplyActivity
+import com.example.c001apk.util.TransitionAnim
+import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
 import java.net.URLDecoder
 import javax.inject.Inject
@@ -32,12 +36,18 @@ class TopicContentFragment : BaseAppFragment<TopicContentViewModel>() {
             url: String,
             title: String,
             configRows: ArrayList<HomeFeedResponse.ConfigRow>? = null,
+            ratingTargetTitle: String? = null,
+            ratingTargetId: String? = null,
+            ratingItems: ArrayList<HomeFeedResponse.RatingItem>? = null,
         ) =
             TopicContentFragment().apply {
                 arguments = Bundle().apply {
                     putString("url", url)
                     putString("title", title)
                     putParcelableArrayList("configRows", configRows)
+                    putString("ratingTargetTitle", ratingTargetTitle)
+                    putString("ratingTargetId", ratingTargetId)
+                    putParcelableArrayList("ratingItems", ratingItems)
                 }
             }
     }
@@ -68,6 +78,23 @@ class TopicContentFragment : BaseAppFragment<TopicContentViewModel>() {
         val decodedUrl = URLDecoder.decode(viewModel.url, "UTF-8")
         val isProductFeed = decodedUrl.contains("product/feedList") && decodedUrl.contains("type=feed")
         val isTopicFeed = decodedUrl.contains("topic/tagFeedList") && decodedUrl.contains("withSortCard=1")
+        val ratingTarget = arguments?.getString("ratingTargetTitle")
+        if (!ratingTarget.isNullOrEmpty()) {
+            viewModel.singleRatingAction = {
+                val intent = Intent(requireContext(), ReplyActivity::class.java).apply {
+                    putExtra("type", "rating")
+                    putExtra("targetTitle", ratingTarget)
+                    putExtra("targetType", "product_phone")
+                    putExtra("targetId", arguments?.getString("ratingTargetId").orEmpty())
+                    putExtra("ratingTarget", ratingTarget)
+                    putExtra(
+                        "ratingItems",
+                        Gson().toJson(arguments?.getParcelableArrayList<HomeFeedResponse.RatingItem>("ratingItems").orEmpty())
+                    )
+                }
+                TransitionAnim.startActivity(requireContext(), intent, sheet = true)
+            }
+        }
         if (isProductFeed || isTopicFeed) {
             val sortAdapter = ProductSortHeaderAdapter(viewModel.currentSort) { label ->
                 onSortChanged(label)

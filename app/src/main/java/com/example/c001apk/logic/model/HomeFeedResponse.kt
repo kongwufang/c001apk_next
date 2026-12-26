@@ -203,6 +203,9 @@ data class HomeFeedResponse(
         // ---- 用户主页「点评」tab 的 nodeRating 实体 ----
         @SerializedName("target_info") val ratingTargetInfo: RatingTargetInfo? = null,
         val star: Int? = null,
+        // 产品「点评」tab 首张 singleRatingCard：「我的打分」的已打分数/星数。
+        val score: Float? = null,
+        @SerializedName("rating_star") val ratingStar: Float? = null,
         // The 10-point score can be fractional, including on /v6/feed/detail.
         @SerializedName("rating_score_old") val ratingScoreOld: Double? = null,
         @SerializedName("comment_good") val commentGood: String? = null,
