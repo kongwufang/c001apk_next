@@ -47,7 +47,7 @@ data class RatingPost(
         private val descriptions = mapOf(
             1 to "很差", 2 to "较差", 3 to "一般", 4 to "不错", 5 to "非常好"
         )
-        fun overallDescription(stars: Int): String = descriptions[stars.coerceIn(1, 5)]
+        fun overallDescription(stars: Int): String = descriptions.getValue(stars.coerceIn(1, 5))
 
         fun from(data: HomeFeedResponse.Data?): RatingPost? =
             data?.raw?.let { from(it, data.message.orEmpty()) }

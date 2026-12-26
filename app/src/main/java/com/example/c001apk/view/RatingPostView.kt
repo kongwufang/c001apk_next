@@ -71,7 +71,7 @@ class RatingPostView @JvmOverloads constructor(
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 includeFontPadding = false
-                lineSpacingMultiplier = 1.25f
+                setLineSpacing(0f, 1.25f)
             }
             addView(dims, matchTop(8))
         }

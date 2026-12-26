@@ -111,7 +111,6 @@ class FeedDataAdapter(
                 // 官方的点评详情把评分卡、分块正文放在标题/正文的位置，原来的通用正文不重复显示。
                 binding.messageTitle.visibility = View.GONE
                 binding.message.visibility = View.GONE
-                binding.messageMore.visibility = View.GONE
             }
             // Do not bind the grid first: hidden grid pages would still load/play LivePhotos.
             if (binding.videoPart.visibility == View.VISIBLE) {
