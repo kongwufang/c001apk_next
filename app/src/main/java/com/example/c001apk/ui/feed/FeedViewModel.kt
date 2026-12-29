@@ -90,13 +90,17 @@ class FeedViewModel @AssistedInject constructor(
     var verifyStatus: Int? = null
     var replyCount: String? = null
     var dateLine: Long? = null
-    /**
-     * 当前置顶回复的 id（服务端只保留一个）。除了刷新时过滤重复项，评论菜单也要读它
-     * 决定「置顶 / 取消置顶」哪个文案，所以是公开的。
-     */
-    var topReplyId: String? = null
-    private var replyMeId: String? = null
-    private var isTop: Boolean? = null
+    // 详情和评论并发返回。用一份快照替换上次的置顶和消息定位回复，避免读到拼了一半的列表。
+    private data class ReplyHeader(
+        val pinned: List<TotalReplyResponse.Data> = emptyList(),
+        val replyMe: List<TotalReplyResponse.Data> = emptyList(),
+    ) {
+        val rows = (pinned + replyMe).distinctBy { it.id }
+    }
+
+    @Volatile
+    private var replyHeader = ReplyHeader()
+    val topReplyId: String? get() = replyHeader.pinned.firstOrNull()?.id
     var feedType: String? = null
 
     var rid: String? = null
@@ -112,7 +116,6 @@ class FeedViewModel @AssistedInject constructor(
     var articleHeader: HomeFeedResponse.Data? = null
     var articleMsg: String? = null
     var articleDateLine: Long? = null
-    private val feedTopReplyList = ArrayList<TotalReplyResponse.Data>()
 
     val feedReplyData = MutableLiveData<List<TotalReplyResponse.Data>>()
     val feedUserState = MutableLiveData<Event<Boolean>>()
@@ -288,16 +291,15 @@ class FeedViewModel @AssistedInject constructor(
                             lastItem = data.data.last().id
                             if (isRefreshRequest) {
                                 feedReplyList.clear()
-                                if (listType == "lastupdate_desc" && feedTopReplyList.isNotEmpty())
-                                    feedReplyList.addAll(feedTopReplyList)
+                                if (listType == "lastupdate_desc")
+                                    feedReplyList.addAll(replyHeader.rows)
                             }
                             if (isRefreshRequest || isLoadMoreRequest) {
+                                // 按实际加入列表的回复去重，避免翻页时用到另一轮详情的 ID。
+                                val seenIds = feedReplyList.mapTo(HashSet()) { it.id }
                                 data.data.forEach { reply ->
                                     if (reply.entityType == "feed_reply") {
-                                        if (listType == "lastupdate_desc"
-                                            && reply.id in listOf(topReplyId, replyMeId)
-                                        )
-                                            return@forEach
+                                        if (!seenIds.add(reply.id)) return@forEach
                                         if (!blackListRepo.checkUid(reply.uid)) {
                                             // reply tag
                                             val unameTag =
@@ -537,7 +539,7 @@ class FeedViewModel @AssistedInject constructor(
      */
     private suspend fun decorateReply(reply: TotalReplyResponse.Data): TotalReplyResponse.Data? {
         if (reply.entityType != "feed_reply") return null
-        if (reply.id == topReplyId || reply.id == replyMeId) return null
+        if (replyHeader.rows.any { it.id == reply.id }) return null
         if (blackListRepo.checkUid(reply.uid)) return null
 
         reply.username = "${reply.username}${if (reply.uid == feedUid) " [楼主]" else ""}"
@@ -676,9 +678,7 @@ class FeedViewModel @AssistedInject constructor(
      *
      * 只有动态作者能操作，菜单那边已经按 uid 卡过一道，服务端也会校验。
      * 成功后不重新拉列表，只做本地重排，理由：接口返回的 `data` 是一句文案不是列表，
-     * 而 [topReplyId] / [feedTopReplyList] 正是下拉刷新拼首屏的依据
-     * （见 [fetchFeedReply] 里 `feedTopReplyList` 的两支），不同步对齐的话，
-     * 刷新后置顶项会丢，或者连同服务端下发的那条一起出现两条。
+     * 同步更新 [replyHeader] 的置顶项，保留从消息进入时定位的回复。
      */
     fun postReplyTop(replyId: String, cancel: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -721,8 +721,7 @@ class FeedViewModel @AssistedInject constructor(
         val replyTag = " [置顶]"
         val oldTopId = topReplyId
         if (cancel) {
-            topReplyId = null
-            feedTopReplyList.clear()
+            replyHeader = replyHeader.copy(pinned = emptyList())
             feedReplyData.postValue(clearReplyTag(replyList, replyId, replyTag))
             return
         }
@@ -730,9 +729,7 @@ class FeedViewModel @AssistedInject constructor(
         val pinned = target.copy(username = target.username.removeSuffix(replyTag) + replyTag)
         replyList.remove(target)
         replyList.add(0, pinned)
-        topReplyId = replyId
-        feedTopReplyList.clear()
-        feedTopReplyList.add(pinned)
+        replyHeader = replyHeader.copy(pinned = listOf(pinned))
         // 服务端只保留一个置顶：旧的那条要摘掉标记，否则屏幕上会并排两条「置顶」
         feedReplyData.postValue(clearReplyTag(replyList, oldTopId, replyTag))
     }
@@ -1040,52 +1037,21 @@ class FeedViewModel @AssistedInject constructor(
                 // HeaderAdapter(1) + 内容卡(1)
                 itemCount = 2
             }
-            if (!data.topReplyRows.isNullOrEmpty()) {
-                isTop = true
-                feedTopReplyList.clear()
-                data.topReplyRows.getOrNull(0)?.let {
-                    topReplyId = it.id
-                    val unameTag =
-                        when (it.uid) {
-                            feedUid -> " [楼主]"
-                            else -> ""
-                        }
-                    val replyTag = " [置顶]"
-                    it.username = "${it.username}$unameTag$replyTag"
-                    if (!it.replyRows.isNullOrEmpty()) {
-                        it.replyRows = it.replyRows?.map { reply ->
-                            reply.copy(
-                                message = generateMess(reply, feedUid, it.uid)
-                            )
-                        }?.toMutableList()
-                    }
-                }
-                feedTopReplyList.addAll(data.topReplyRows)
+            // 即使没有置顶或定位回复也要替换旧数据。只装饰副本，避免重建页面时重复加标记。
+            fun decorate(reply: TotalReplyResponse.Data, pinned: Boolean): TotalReplyResponse.Data {
+                val authorTag = if (reply.uid == data.uid) " [楼主]" else ""
+                val pinnedTag = if (pinned) " [置顶]" else ""
+                return reply.copy(
+                    username = "${reply.username}$authorTag$pinnedTag",
+                    replyRows = reply.replyRows?.map {
+                        it.copy(message = generateMess(it, data.uid, reply.uid))
+                    }?.toMutableList()
+                )
             }
-            if (!data.replyMeRows.isNullOrEmpty()) {
-                run {
-                    data.replyMeRows.getOrNull(0)?.let {
-                        if (it.id == topReplyId)
-                            return@run
-                        else
-                            replyMeId = it.id
-                        val unameTag =
-                            when (it.uid) {
-                                feedUid -> " [楼主]"
-                                else -> ""
-                            }
-                        it.username = "${it.username}$unameTag"
-                        if (!it.replyRows.isNullOrEmpty()) {
-                            it.replyRows = it.replyRows?.map { reply ->
-                                reply.copy(
-                                    message = generateMess(reply, feedUid, it.uid)
-                                )
-                            }?.toMutableList()
-                        }
-                    }
-                    feedTopReplyList.addAll(data.replyMeRows)
-                }
-            }
+            replyHeader = ReplyHeader(
+                pinned = data.topReplyRows.orEmpty().map { decorate(it, pinned = true) },
+                replyMe = data.replyMeRows.orEmpty().map { decorate(it, pinned = false) }
+            )
         }
     }
 
