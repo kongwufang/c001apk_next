@@ -1,6 +1,8 @@
 package com.example.c001apk.util
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
@@ -54,13 +56,20 @@ object EndpointConfig {
     @Volatile
     private var current: EndpointUrls = DEFAULTS
 
+    /** 首次成功拿到（缓存或 bootstrap）配置后完成；心跳在此之前不能走 akarin 默认地址（IP 绑定会 409）。 */
+    private val configured = CompletableDeferred<Unit>()
+
     /** 当前生效的第一方接口地址（每次请求现取，配置替换后立即生效）。 */
     fun current(): EndpointUrls = current
 
     /** 读取上次成功落盘的配置；没有/损坏就保留默认。 */
     private fun loadCached() {
         val cached = PrefManager.endpointConfig
-        if (cached.isNotBlank()) parseConfig(cached)?.let { current = it }
+        if (cached.isNotBlank()) parseConfig(cached)?.let {
+            current = it
+            configured.complete(Unit)
+            AppLog.i(LogModule.NET, "EndpointConfig", "loaded cached endpoints: " + it.hosts.joinToString(","))
+        }
     }
 
     /** 进程启动调用：同步用缓存，随后异步拉新配置。 */
@@ -81,13 +90,32 @@ object EndpointConfig {
 
     /** 拉一次 bootstrap 配置并原子应用；失败不动旧配置。 */
     internal suspend fun refresh(): Boolean {
-        val body = UpdateChecker.fetchConfig(BOOTSTRAP_URL) ?: return false
-        val next = parseConfig(body) ?: return false
-        PrefManager.endpointConfig = body
-        current = next
-        UpdateChecker.invalidateSnapshot()
-        AppLog.i(LogModule.NET, "EndpointConfig", "endpoints updated: " + next.hosts.joinToString(","))
-        return true
+        for (attempt in 1..3) {
+            val body = UpdateChecker.fetchConfig(BOOTSTRAP_URL)
+            if (body == null) {
+                AppLog.w(LogModule.NET, "EndpointConfig", "bootstrap fetch failed (attempt $attempt)")
+            } else {
+                val next = parseConfig(body)
+                if (next == null) {
+                    AppLog.w(LogModule.NET, "EndpointConfig", "bootstrap payload invalid (attempt $attempt, ${body.length} chars)")
+                } else {
+                    PrefManager.endpointConfig = body
+                    current = next
+                    configured.complete(Unit)
+                    UpdateChecker.invalidateSnapshot()
+                    AppLog.i(LogModule.NET, "EndpointConfig", "endpoints updated: " + next.hosts.joinToString(","))
+                    return true
+                }
+            }
+            if (attempt < 3) delay(1500L * attempt)
+        }
+        AppLog.w(LogModule.NET, "EndpointConfig", "bootstrap failed after 3 attempts; keep previous endpoints")
+        return false
+    }
+
+    /** 心跳等必须走配置主机（有 IP 绑定）的调用：等首次配置成功，不然宁可这次不报。 */
+    suspend fun awaitConfigured() {
+        configured.await()
     }
 
     /** 校验并解析配置；任何一项缺失/非法都整份丢弃，避免半份配置上线。 */

@@ -259,6 +259,8 @@ object UpdateChecker {
             client.newCall(metadataRequest(url).build()).execute().use { resp ->
                 if (!resp.isSuccessful) null else resp.body?.string()
             }
+        }.onFailure {
+            AppLog.w(LogModule.NET, "UpdateChecker", "fetchConfig failed host=" + url.toHttpUrl().host, it)
         }.getOrNull()
     }
 

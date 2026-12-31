@@ -66,6 +66,9 @@ class StatsBeacon @Inject constructor(@ApplicationContext private val ctx: Conte
                 handler.removeCallbacks(stopWhenBackground)
                 if (started == 1 && job?.isActive != true) {
                     job = scope.launch {
+                        // 心跳会话绑定注册 IP；默认 akarin 代理注册再直连旧域名会 409，
+                        // 必须等 EndpointConfig 拿到 appconfig 下发的配置主机后再注册。
+                        EndpointConfig.awaitConfigured()
                         val result = engine.runForeground()
                         AppLog.i(LogModule.HB, "StatsBeacon", "HB_SESSION ended=$result")
                     }
