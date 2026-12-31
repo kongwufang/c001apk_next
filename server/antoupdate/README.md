@@ -22,7 +22,7 @@ Responses use `Content-Type: application/json; charset=utf-8` and `Cache-Control
 
 - `versionName`: non-blank string from the APK; `versionCode`: positive JSON integer from the APK. A successful response describes the stable release regardless of what version the client has installed.
 - `changelog`: UTF-8 string, which may be empty.
-- `downloadUrl`: absolute HTTPS URL without embedded credentials or a fragment. Publish a public, direct, versioned APK URL, not a web page or a mutable `latest` URL.
+- `downloadUrl`: absolute HTTPS URL without embedded credentials or a fragment. Publish a public, direct, versioned APK URL, not a web page or a mutable `latest` URL. The production public prefix is `https://oss-rains.service.houlangs.cn/c001apk/antoupdate/<release>/<signed-apk>`; keep uploaded objects immutable.
 - `sha256`: SHA-256 of the complete APK as exactly 64 hexadecimal characters (either case); `sizeBytes`: exact size of the APK in bytes as a positive JSON integer (at most 512 MiB). These describe the same APK served at `downloadUrl`.
 
 **HTTP 503 (disabled, unconfigured, or invalid config):**
