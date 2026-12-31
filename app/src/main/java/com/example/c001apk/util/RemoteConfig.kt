@@ -6,7 +6,7 @@ import kotlinx.coroutines.runBlocking
 /**
  * 启动时从自建服务拉取的轻量配置：用户认证表 + 可信链接白名单。
  *
- * 两个接口都在 service.houlangs.cn 下，跟随升级接口那套会话头，所以复用
+ * 两个接口的地址都由 [EndpointConfig] 下发，跟随升级接口那套会话头，所以复用
  * [UpdateChecker.fetchConfig] 的 client / UA / 请求头，不再各造一份。
  *
  * 生命周期：
@@ -18,10 +18,10 @@ object RemoteConfig {
     private const val TAG = "RemoteConfig"
 
     /** 用户认证表（一个 uid 一份 json，服务端读整个目录合并下发） */
-    const val VERIFY_URL = "https://service.houlangs.cn/c001apk/userverify/"
+    val VERIFY_URL: String get() = EndpointConfig.current().userverify
 
     /** 可信链接白名单 */
-    const val LINK_URL = "https://service.houlangs.cn/c001apk/reliablelink/"
+    val LINK_URL: String get() = EndpointConfig.current().reliablelink
 
     /** 离线兜底：先用上次缓存，首启时没有缓存就走各自的内置默认表 */
     fun initFromCache() {
@@ -42,11 +42,12 @@ object RemoteConfig {
 
     /** 拉一遍两个接口；任一失败都保留原来的表 */
     suspend fun refresh() {
-        UpdateChecker.fetchConfig(VERIFY_URL)?.let {
+        val endpoints = EndpointConfig.current()
+        UpdateChecker.fetchConfig(endpoints.userverify)?.let {
             PrefManager.userVerifyConfig = it
             VerifyBadge.load(it)
         }
-        UpdateChecker.fetchConfig(LINK_URL)?.let {
+        UpdateChecker.fetchConfig(endpoints.reliablelink)?.let {
             PrefManager.reliableLinkConfig = it
             LinkGuard.load(it)
         }

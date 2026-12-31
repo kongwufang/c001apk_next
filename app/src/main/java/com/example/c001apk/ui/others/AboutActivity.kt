@@ -17,6 +17,7 @@ import com.example.c001apk.databinding.DialogSelfUpdateBinding
 import com.example.c001apk.databinding.ItemAboutEntryBinding
 import com.example.c001apk.databinding.ItemAboutLinkBinding
 import com.example.c001apk.ui.base.BaseActivity
+import com.example.c001apk.util.EndpointConfig
 import com.example.c001apk.util.GitHubProfile
 import com.example.c001apk.util.NetWorkUtil
 import com.example.c001apk.util.PrefManager
@@ -45,8 +46,8 @@ class AboutActivity : BaseActivity<ActivityAboutBinding>() {
      * 装机量统计页。key 与 `_rev/stats_key.txt`、服务端 conf.php 的 STATS_KEY 同一份
      * —— 那个 key 本来就会随 conf.php 下发（自更新接口要用），放在这里不会多泄露什么。
      */
-    private val statsUrl =
-        "https://service.houlangs.cn/c001apk/stats.php"
+    private val statsUrl: String
+        get() = EndpointConfig.current().stats
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -250,7 +251,7 @@ class AboutActivity : BaseActivity<ActivityAboutBinding>() {
         ) { UpdateChecker.openExternal(this, repoUrl) }
 
         // 装机量统计页。走 openLink 而不是 openExternal：它要遵守用户在设置里选的
-        // 「外部浏览器 / 应用内 WebView」；域名是自家的（*.houlangs.cn 在白名单里），
+        // 「外部浏览器 / 应用内 WebView」；域名由第一方接口配置下发（且由 LinkGuard 动态信任），
         // 所以不会触发风险提示或外跳确认。
         addLink(
             binding.groupFeedback,

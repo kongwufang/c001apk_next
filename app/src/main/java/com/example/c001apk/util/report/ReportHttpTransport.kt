@@ -1,5 +1,6 @@
 package com.example.c001apk.util.report
 
+import com.example.c001apk.util.EndpointConfig
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import java.io.IOException
@@ -25,9 +26,9 @@ internal enum class ReportOutcome { SENT, UNAUTHORIZED, RETRY }
 /** Only a TLS/timeouts client is injected. All application/identity hooks are removed. */
 internal class ReportHttpTransport(
     baseClient: OkHttpClient,
-    private val endpoint: HttpUrl = URL.toHttpUrl(),
+    private val endpoint: HttpUrl? = null,
 ) {
-    init { require(endpoint.isHttps) }
+    init { require(endpoint == null || endpoint.isHttps) }
     private val client = baseClient.newBuilder().apply {
         interceptors().clear()
         networkInterceptors().clear()
@@ -54,7 +55,8 @@ internal class ReportHttpTransport(
 
     suspend fun send(event: RotationReport, session: ReportSession): ReportOutcome =
         suspendCancellableCoroutine { continuation ->
-            val request = Request.Builder().url(endpoint)
+            val target = endpoint ?: EndpointConfig.current().report.toHttpUrl()
+            val request = Request.Builder().url(target)
                 .header("session", session.token)
                 .header("function", "szlmid_rotation")
                 .post(event.json().toString().toRequestBody("application/json".toMediaType())).build()
@@ -101,7 +103,7 @@ internal class ReportHttpTransport(
     }
 
     companion object {
-        const val URL = "https://service.houlangs.cn/c001apk/report/"
+        val URL: String get() = EndpointConfig.current().report
         const val MAX_RESPONSE_BYTES = 64 * 1024L
     }
 }

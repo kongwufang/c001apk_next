@@ -12,6 +12,7 @@ import java.io.StringReader
 import java.net.URI
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.example.c001apk.util.EndpointConfig
 import com.example.c001apk.util.report.ReportSession
 
 interface HeartbeatTransport {
@@ -95,7 +96,7 @@ data class HeartbeatReply(
 class HeartbeatProtocolException(message: String) : IOException(message)
 
 object HeartbeatProtocol {
-    const val REGISTER_URL = "https://service.houlangs.cn/c001apk/heartbeat_registration_endpoint/"
+    val REGISTER_URL: String get() = EndpointConfig.current().heartbeat
     const val MAX_BODY_BYTES = 256 * 1024
 
     fun parseRegistration(body: String): Registration = parseSafely {

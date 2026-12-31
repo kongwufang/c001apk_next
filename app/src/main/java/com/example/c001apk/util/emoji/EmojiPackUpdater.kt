@@ -8,6 +8,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import com.example.c001apk.util.AppLog
+import com.example.c001apk.util.EndpointConfig
 import com.example.c001apk.util.LogModule
 import com.example.c001apk.util.PrefManager
 import kotlinx.coroutines.CancellationException
@@ -23,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
@@ -37,7 +39,7 @@ import java.util.concurrent.TimeUnit
  * is only replaced after the archive's size and SHA-256 match and every file extracts cleanly.
  */
 internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
-    private const val ENDPOINT = "https://service.houlangs.cn/c001apk/emojipack/stable.json"
+    private val ENDPOINT: String get() = EndpointConfig.current().emojipack
 
     sealed interface State {
         data object Idle : State
@@ -163,7 +165,8 @@ internal object EmojiPackUpdater : Application.ActivityLifecycleCallbacks {
 
     private suspend fun fetchRelease(): EmojiPackRelease? = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url("$ENDPOINT?ts=${System.currentTimeMillis()}")
+            .url(ENDPOINT.toHttpUrl().newBuilder()
+                .addQueryParameter("ts", System.currentTimeMillis().toString()).build())
             .header("Cache-Control", "no-store")
             .header("Accept", "application/json")
             .build()

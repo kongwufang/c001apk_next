@@ -40,8 +40,8 @@ class AutoUpdateTest {
     @Test fun publicDownloadsAndInsecureUrlsDoNotGetFirstPartyIdentity() {
         for (url in listOf(
             "https://github.com/project/repo/releases/download/V1/app.apk",
-            "https://service.houlangs.cn.example.org/c001apk/antoupdate/",
-            "http://service.houlangs.cn/c001apk/antoupdate/",
+            "https://akarin.app.example.org/service/c001apk/antoupdate/",
+            "http://akarin.app/service/c001apk/antoupdate/",
         )) {
             assertEquals(0, UpdateChecker.metadataRequest(url).build().headers.size)
         }

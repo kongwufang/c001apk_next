@@ -7,7 +7,7 @@ import org.json.JSONObject
 /**
  * 侧栏「公告卡片」：**所有参数都由服务器决定** ✓（2026-11-01 用户要求）
  *
- * 接口：`https://service.houlangs.cn/c001apk/notice/`
+ * 接口地址由 [EndpointConfig] 下发（bootstrap 为 akarin.app）。
  * 复用 [UpdateChecker.fetchConfig]（同一个 client / UA / 身份头 ✓ 不多开连接 ✓）
  *
  * ## 服务端 JSON 格式
@@ -45,7 +45,7 @@ import org.json.JSONObject
  */
 object NoticeRepo {
 
-    const val URL = "https://service.houlangs.cn/c001apk/notice/"
+    val URL: String get() = EndpointConfig.current().notice
 
     /** 最多同时显示几张 */
     private const val MAX_CARDS = 3

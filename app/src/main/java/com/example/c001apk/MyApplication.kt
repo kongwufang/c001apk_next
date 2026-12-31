@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.appcompat.app.AppCompatDelegate
 import com.example.c001apk.ui.others.BugHandlerActivity
+import com.example.c001apk.util.EndpointConfig
 import com.example.c001apk.util.PrefManager
 import com.example.c001apk.util.RemoteConfig
 import com.example.c001apk.util.RiskControlPrompter
@@ -46,6 +47,10 @@ class MyApplication : Application() {
         val processName = if (android.os.Build.VERSION.SDK_INT >= 28) Application.getProcessName()
             else runCatching { java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000') }.getOrNull()
         if (processName == "$packageName:heartbeat_broadcast") return
+
+        // 第一方接口地址：同步读上次成功的配置，随后后台向 bootstrap 地址拉新配置。
+        EndpointConfig.install()
+
         registerActivityLifecycleCallbacks(com.example.c001apk.util.RapidReturn)
         com.example.c001apk.util.SelfUpdates.register(this)
         // Load the installed emoji pack before the first screen in the main process.

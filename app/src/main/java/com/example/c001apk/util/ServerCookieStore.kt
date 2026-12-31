@@ -18,7 +18,7 @@ import okhttp3.Response
  *
  * ## 作用域
  *
- * ⚠️ **只发给自家域名**（`*.houlangs.cn`）✓
+ * ⚠️ **只发给当前配置的第一方主机**（见 [EndpointConfig.isFirstPartyHost]）✓
  * 绝不发给酷安 ✗ —— 那是别人的服务器，会把我们的标记泄漏出去 ✗
  *
  * ## 存多久
@@ -39,9 +39,6 @@ object ServerCookieStore {
     private const val TAG = "ServerCookie"
     private const val PREF_KEY = "server_cookies"
 
-    /** 自家域名后缀（只对这些 host 生效 ✓） */
-    private val HOST_SUFFIX = listOf("houlangs.cn", "houlangs.com")
-
     /**
      * 内存缓存：`name=value; name2=value2`（按 host 分不必要 —— 只有自家域名 ✓）
      */
@@ -49,8 +46,7 @@ object ServerCookieStore {
     private var cached: String? = null
 
     private fun isOurHost(host: String): Boolean {
-        val h = host.lowercase()
-        return HOST_SUFFIX.any { h == it || h.endsWith(".$it") }
+        return EndpointConfig.isFirstPartyHost(host)
     }
 
     /** 读当前该带上的 Cookie 串（没有就返回空串） */

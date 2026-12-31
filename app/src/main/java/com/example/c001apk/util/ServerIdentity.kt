@@ -3,7 +3,7 @@ package com.example.c001apk.util
 import okhttp3.Request
 
 /**
- * 本 App 与**自建服务器**（service.houlangs.cn）之间的接口契约版本。
+ * 本 App 与**自建服务器**（当前第一方接口主机由 [EndpointConfig] 下发）之间的接口契约版本。
  *
  * ## 为什么单独一个版本号（2026-11-07 用户要求）
  *

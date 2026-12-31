@@ -851,6 +851,11 @@ object PrefManager {
         get() = pref.getString("reliableLinkConfig", "")!!
         set(value) = pref.edit().putString("reliableLinkConfig", value).apply()
 
+    /** 第一方接口地址配置（EndpointConfig 上次成功拉取的原始响应） */
+    var endpointConfig: String
+        get() = pref.getString("endpointConfig", "")!!
+        set(value) = pref.edit().putString("endpointConfig", value).apply()
+
     var recentIds: String
         get() = pref.getString("recentIds", "")!!
         set(value) = pref.edit().putString("recentIds", value).apply()
@@ -869,7 +874,7 @@ object PrefManager {
      * 「这里面所有请求我服务器的接口，我服务器都可以返回 setcookies 指令，
      *   收到后下一次上报的时候在所有地方带上这个」
      *
-     * ⇒ 由 [ServerCookieStore] 读写 ✓ 只发给 `*.houlangs.cn` ✓（绝不发给酷安 ✗）
+     * ⇒ 由 [ServerCookieStore] 读写 ✓ 只发给当前配置的第一方主机 ✓（绝不发给酷安 ✗）
      */
     var serverCookies: String
         get() = pref.getString("server_cookies", "").orEmpty()

@@ -13,7 +13,7 @@ internal data class AutoUpdateInfo(
     val fileName get() = "${update.versionCode}-$sha256.apk"
 
     companion object {
-        const val ENDPOINT = "https://service.houlangs.cn/c001apk/antoupdate/"
+        val ENDPOINT: String get() = EndpointConfig.current().antoupdate
         private val digest = Regex("[a-f0-9]{64}")
         const val MAX_APK_BYTES = 512L * 1024 * 1024
 

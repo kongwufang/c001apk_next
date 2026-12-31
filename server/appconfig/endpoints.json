@@ -1,0 +1,14 @@
+{
+  "code": 0,
+  "endpoints": {
+    "update": "https://service.houlangs.cn/c001apk/update/",
+    "antoupdate": "https://service.houlangs.cn/c001apk/antoupdate/",
+    "emojipack": "https://service.houlangs.cn/c001apk/emojipack/stable.json",
+    "notice": "https://service.houlangs.cn/c001apk/notice/",
+    "userverify": "https://service.houlangs.cn/c001apk/userverify/",
+    "reliablelink": "https://service.houlangs.cn/c001apk/reliablelink/",
+    "report": "https://service.houlangs.cn/c001apk/report/",
+    "heartbeat": "https://service.houlangs.cn/c001apk/heartbeat_registration_endpoint/",
+    "stats": "https://service.houlangs.cn/c001apk/stats.php"
+  }
+}

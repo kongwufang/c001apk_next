@@ -11,7 +11,8 @@ import org.json.JSONObject
  * 用户设置外部浏览器打开时，先弹二次确认。
  *
  * 表由服务端下发（真源 _rev/update_files/reliablelink/list.txt）：
- *   {"code":0,"list":["coolapk.com","*.coolapk.com","*.houlangs.cn"]}
+ *   {"code":0,"list":["coolapk.com","*.coolapk.com"]}
+ * 另外当前 [EndpointConfig] 配置的第一方主机始终视为可信（换域名后无需等云端白名单）。
  *
  * 匹配规则（与服务端注释一致）：
  *   不带 `/` 的模式只比对 host，精确匹配（`coolapk.com` 不匹配 `a.coolapk.com`）；
@@ -20,8 +21,8 @@ import org.json.JSONObject
  */
 object LinkGuard {
 
-    /** 服务端还没下发时（首启离线）的兜底表，内容与线上 list.txt 一致 */
-    private val DEFAULT_PATTERNS = listOf("coolapk.com", "*.coolapk.com", "*.houlangs.cn")
+    /** 服务端还没下发时（首启离线）的兜底表；第一方主机另由 EndpointConfig 动态放行 */
+    private val DEFAULT_PATTERNS = listOf("coolapk.com", "*.coolapk.com")
 
     private class Pattern(val raw: String, val byPath: Boolean, val regex: Regex)
 
@@ -66,6 +67,7 @@ object LinkGuard {
         if (scheme != "http" && scheme != "https") return false
         val host = uri.host?.lowercase() ?: return false
         val path = uri.path.orEmpty()
+        if (EndpointConfig.isFirstPartyHost(host)) return true
         return patterns.any { p ->
             if (p.byPath) p.regex.matches(host + path) else p.regex.matches(host)
         }

@@ -25,7 +25,7 @@ import org.json.JSONObject
  *
  * 升级信息走自建接口（顺带给服务端做匿名访问统计）：
  *
- *   GET https://service.houlangs.cn/c001apk/update/
+ *   GET 地址由 [EndpointConfig] 下发（bootstrap 为 akarin.app，默认落到其 /service/c001apk/update/）
  *   请求头 X-App-userrandomid：本应用自造的随机用户 ID（见 [PrefManager.userRandomId]）。
  *   值不再拿数字联盟 DUID（那玩意能反查到具体设备），是本机随机生成、
  *   与账号设备都无关的 `userrandomid`；服务端据此统计活跃设备 / 用户量。
@@ -60,7 +60,7 @@ object UpdateChecker {
      * 服务端 2026-10-07 把升级 php 从 c001apk/ 挪到了 c001apk/update/，
      * 旧地址只留一个 302 给没升级的老客户端，这里直接用新地址。
      */
-    const val BASE_URL = "https://service.houlangs.cn/c001apk/update/"
+    val BASE_URL: String get() = EndpointConfig.current().update
 
     /**
      * 关于页「组织」按钮配置（响应里的 org 段），随时可下发/改名/换链接：
@@ -196,7 +196,7 @@ object UpdateChecker {
     internal fun metadataRequest(url: String): Request.Builder {
         val target = url.toHttpUrl()
         val builder = Request.Builder().url(target)
-        if (target.isHttps && target.host == "service.houlangs.cn") {
+        if (target.isHttps && EndpointConfig.isFirstPartyHost(target.host)) {
             builder
                 .header("X-App-userrandomid", PrefManager.userRandomId)
                 .header("X-Client-SSaid", PrefManager.ssaid)
