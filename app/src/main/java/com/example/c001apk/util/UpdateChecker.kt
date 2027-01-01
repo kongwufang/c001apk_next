@@ -25,7 +25,7 @@ import org.json.JSONObject
  *
  * 升级信息走自建接口（顺带给服务端做匿名访问统计）：
  *
- *   GET 地址由 [EndpointConfig] 下发（bootstrap 为 akarin.app，默认落到其 /service/c001apk/update/）
+ *   GET 地址由 [EndpointConfig] 下发（bootstrap 为 service.houlangs.cn，默认落到其 /c001apk/update/）
  *   请求头 X-App-userrandomid：本应用自造的随机用户 ID（见 [PrefManager.userRandomId]）。
  *   值不再拿数字联盟 DUID（那玩意能反查到具体设备），是本机随机生成、
  *   与账号设备都无关的 `userrandomid`；服务端据此统计活跃设备 / 用户量。

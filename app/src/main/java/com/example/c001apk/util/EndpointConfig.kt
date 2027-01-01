@@ -14,7 +14,7 @@ import org.json.JSONObject
  *   2. 再后台从 [BOOTSTRAP_URL] 拉一份新的：校验全部通过才整体替换并落盘，
  *      失败/残缺保持原样。
  *
- * 首次安装没有缓存时用 akarin.app 下的默认地址兜底，保证配置服务暂时不可达也能启动。
+ * 首次安装没有缓存时用 service.houlangs.cn 下的默认地址兜底，保证配置服务暂时不可达也能启动。
  */
 data class EndpointUrls(
     val update: String,
@@ -36,10 +36,10 @@ data class EndpointUrls(
 
 object EndpointConfig {
     /** 唯一硬编码的入口：只向它拿地址配置，其它第一方接口地址全部由配置下发。 */
-    const val BOOTSTRAP_URL = "https://akarin.app/service/c001apk/appconfig/"
+    const val BOOTSTRAP_URL = "https://service.houlangs.cn/c001apk/appconfig/"
 
-    private const val BOOTSTRAP_HOST = "akarin.app"
-    private const val DEFAULT_BASE = "https://akarin.app/service/c001apk/"
+    private const val BOOTSTRAP_HOST = "service.houlangs.cn"
+    private const val DEFAULT_BASE = "https://service.houlangs.cn/c001apk/"
 
     private val DEFAULTS = EndpointUrls(
         update = "${DEFAULT_BASE}update/",
@@ -56,7 +56,7 @@ object EndpointConfig {
     @Volatile
     private var current: EndpointUrls = DEFAULTS
 
-    /** 首次成功拿到（缓存或 bootstrap）配置后完成；心跳在此之前不能走 akarin 默认地址（IP 绑定会 409）。 */
+    /** 首次成功拿到（缓存或 bootstrap）配置后完成；心跳等活动等配置就绪后再开始。 */
     private val configured = CompletableDeferred<Unit>()
 
     /** 当前生效的第一方接口地址（每次请求现取，配置替换后立即生效）。 */

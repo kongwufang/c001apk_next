@@ -7,7 +7,7 @@ import org.json.JSONObject
 /**
  * 侧栏「公告卡片」：**所有参数都由服务器决定** ✓（2026-11-01 用户要求）
  *
- * 接口地址由 [EndpointConfig] 下发（bootstrap 为 akarin.app）。
+ * 接口地址由 [EndpointConfig] 下发（bootstrap 为 service.houlangs.cn）。
  * 复用 [UpdateChecker.fetchConfig]（同一个 client / UA / 身份头 ✓ 不多开连接 ✓）
  *
  * ## 服务端 JSON 格式

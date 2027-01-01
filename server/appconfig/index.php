@@ -1,6 +1,6 @@
 <?php
 // App 唯一硬编码的 bootstrap 配置入口。
-// 可经 https://akarin.app/service/c001apk/appconfig/（镜像）或 service.houlangs.cn 访问。
+// 线上入口：https://service.houlangs.cn/c001apk/appconfig/（akarin.app/service 镜像仍可用）。
 // 只返回第一方接口地址；不要在这里放任何密钥。
 declare(strict_types=1);
 

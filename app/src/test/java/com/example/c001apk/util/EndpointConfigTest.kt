@@ -80,8 +80,8 @@ class EndpointConfigTest {
 
     @Test fun currentConfigDrivesTheDynamicUrlsAndFirstPartyHosts() {
         val before = EndpointConfig.current()
-        assertTrue(before.update.startsWith("https://akarin.app/service/c001apk/"))
-        assertTrue(EndpointConfig.isFirstPartyHost("akarin.app"))
+        assertTrue(before.update.startsWith("https://service.houlangs.cn/c001apk/"))
+        assertTrue(EndpointConfig.isFirstPartyHost("service.houlangs.cn"))
         assertFalse(EndpointConfig.isFirstPartyHost("api.example.test"))
 
         val parsed = EndpointConfig.parseConfig(payload().toString())!!
@@ -90,13 +90,13 @@ class EndpointConfigTest {
         assertTrue(EndpointConfig.isFirstPartyHost("api.example.test"))
         assertTrue(EndpointConfig.isFirstPartyHost("sub.api.example.test"))
         // bootstrap host remains first-party so the config itself can always be fetched
-        assertTrue(EndpointConfig.isFirstPartyHost("akarin.app"))
+        assertTrue(EndpointConfig.isFirstPartyHost("service.houlangs.cn"))
         assertFalse(EndpointConfig.isFirstPartyHost("evilapi.example.test"))
         assertFalse(EndpointConfig.isFirstPartyHost("api.example.test.example.org"))
     }
 
     @Test fun linkGuardTrustsConfiguredFirstPartyHostWithoutCloudListChange() {
-        assertTrue(LinkGuard.isTrusted("https://akarin.app/service/c001apk/stats.php"))
+        assertTrue(LinkGuard.isTrusted("https://service.houlangs.cn/c001apk/stats.php"))
         EndpointConfig.setCurrentForTest(EndpointConfig.parseConfig(payload().toString()))
         assertTrue(LinkGuard.isTrusted("https://api.example.test/stats.php"))
         assertFalse(LinkGuard.isTrusted("https://api.example.test.example.org/stats.php"))
