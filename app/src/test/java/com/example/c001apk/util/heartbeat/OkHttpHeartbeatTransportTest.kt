@@ -261,7 +261,7 @@ class OkHttpHeartbeatTransportTest {
         assertEquals(HeartbeatProtocol.REGISTER_URL, captured!!.url.toString())
         assertNull(captured!!.header("requestid"))
         val sent = wire()
-        assertEquals("/service/c001apk/heartbeat_registration_endpoint/", sent.path)
+        assertEquals("/c001apk/heartbeat_registration_endpoint/", sent.path)
         for ((name, value) in identityRequest().headers) {
             if (!name.equals("requestid", ignoreCase = true)) assertEquals(name, value, sent.getHeader(name))
         }
